@@ -120,7 +120,7 @@ Copy-Item .env.example .env
 | `BLENDER_TIMEOUT_SEC` | `90` | Subprocess timeout in seconds per headless Blender job (returns exit code `124` on timeout) |
 | `ENABLE_FACE_PARSING` | `false` | Enables BiSeNet facial parsing (`bisenet_face_parsing.onnx`) |
 | `ENABLE_3DDFA` | `false` | Enables 3DDFA_V2 3DMM head pose/shape (`3ddfa_mb1_120x120.onnx`) |
-| `TEMPLATES_DIR` | `c:\laragon\www\MultiFitz_Zahra_backend\public\storage\avatars\3d\templates` | Directory for base `.glb` templates if used |
+| `TEMPLATES_DIR` | `c:\laragon\www\MultiFitz_Zahra_backend\public\storage\avatars\3d\templates` | Legacy/optional path retained in `app/config.py`; not required by the active MPFB2 `build_mpfb2_avatar_360` pipeline |
 | `OUTPUT_DIR` | `C:\Python\multifitz_3d_worker\outputs` | Local output directory for generated `.glb` files |
 | `AWS_S3_BUCKET` | `""` | S3 bucket name; leave empty for local-only file output & download endpoint |
 | `AWS_S3_PREFIX` | `models/3d/avatars` | S3 object key prefix when `AWS_S3_BUCKET` is set |
@@ -151,6 +151,13 @@ Verify the server is healthy:
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8090/health
 ```
+
+### Linux / Ubuntu Server Deployment Notes
+
+- **Headless Blender:** Install Blender 5.3.0 (e.g. `/usr/local/bin/blender`) and set `BLENDER_BIN=/usr/local/bin/blender` in `.env` (Blender runs `--background` with zero GPU/X11 required).
+- **MPFB2 Extension Path:** Place or install `mpfb` v`2.0.18` under `~/.config/blender/5.3/extensions/user_default/mpfb` for the service user running Uvicorn, then verify with `blender --background --python-exit-code 1 --python scripts/mpfb2_smoke.py`.
+- **Virtual Environment:** Create and activate with `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`.
+- **Process Supervision:** Run `uvicorn app.main:app --host 127.0.0.1 --port 8090` (or internal VPC bind) under `systemd` or `supervisor` and keep `OUTPUT_DIR` pointed to a writable directory with periodic cleanup if `AWS_S3_BUCKET` is enabled.
 
 ### Offline Blender Maintenance Scripts
 
@@ -301,20 +308,11 @@ Unauthenticated health check returning Blender availability and worker capacity:
 
 ---
 
-## 7. Laravel Backend & Frontend 3D Viewer Integration
+## 7. Client & Frontend 3D Viewer Integration
 
-### Laravel Backend Integration
+### PHP / Laravel Bridge Reference
 
-Configure the Laravel backend `.env` to point at the worker:
-
-```env
-PYTHON_3D_WORKER_ENABLED=true
-PYTHON_3D_WORKER_URL=http://127.0.0.1:8090
-PYTHON_3D_WORKER_TOKEN=dev-secret-change-me
-PYTHON_3D_WORKER_TIMEOUT=150
-```
-
-See `laravel_bridge/Python3dWorkerClient.php.example` for the reference PHP HTTP client calling `/v1/body-scan/analyze` and `/v1/avatar/generate`.
+See `laravel_bridge/Python3dWorkerClient.php.example` for the reference PHP HTTP client contract calling `/v1/body-scan/analyze`, `/v1/avatar/generate`, and `/v1/avatar/download/{filename}` with `X-Internal-Token`. Laravel-side configuration and queue setup are documented in the Laravel repository (`docs/TECHNICAL_AND_SETUP_GUIDE.md`).
 
 ### Frontend 3D Viewer Contract
 
