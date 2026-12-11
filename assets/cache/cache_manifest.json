@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "blender_version": "5.3.0",
+  "hm08_base_blend": "hm08_base.blend",
+  "skin_pore_normal_1024": "skin_pore_normal_1024.jpg",
+  "skin_base_orm_1024": "skin_base_orm_1024.jpg",
+  "skin_calibration": {
+    "face_mask_found": true,
+    "lips_roughness_mean": 0.4565,
+    "tzone_roughness_mean": 0.4693,
+    "cheeks_roughness_mean": 0.5579,
+    "body_roughness_mean": 0.6399
+  },
+  "fabrics": [
+    {
+      "name": "denim_twill",
+      "pattern": "twill_2x1",
+      "normal_map": "fabrics/denim_twill_normal_512.jpg",
+      "roughness_map": "fabrics/denim_twill_roughness_512.jpg",
+      "mean_roughness": 0.78
+    },
+    {
+      "name": "cotton_jersey",
+      "pattern": "knit_jersey",
+      "normal_map": "fabrics/cotton_jersey_normal_512.jpg",
+      "roughness_map": "fabrics/cotton_jersey_roughness_512.jpg",
+      "mean_roughness": 0.82
+    },
+    {
+      "name": "oxford_poplin",
+      "pattern": "plain_weave",
+      "normal_map": "fabrics/oxford_poplin_normal_512.jpg",
+      "roughness_map": "fabrics/oxford_poplin_roughness_512.jpg",
+      "mean_roughness": 0.72
+    },
+    {
+      "name": "hoodie_fleece",
+      "pattern": "fleece_nap",
+      "normal_map": "fabrics/hoodie_fleece_normal_512.jpg",
+      "roughness_map": "fabrics/hoodie_fleece_roughness_512.jpg",
+      "mean_roughness": 0.88
+    },
+    {
+      "name": "wool_blazer",
+      "pattern": "herringbone",
+      "normal_map": "fabrics/wool_blazer_normal_512.jpg",
+      "roughness_map": "fabrics/wool_blazer_roughness_512.jpg",
+      "mean_roughness": 0.76
+    },
+    {
+      "name": "chiffon_dress",
+      "pattern": "georgette",
+      "normal_map": "fabrics/chiffon_dress_normal_512.jpg",
+      "roughness_map": "fabrics/chiffon_dress_roughness_512.jpg",
+      "mean_roughness": 0.68
+    },
+    {
+      "name": "pleated_skirt",
+      "pattern": "gabardine",
+      "normal_map": "fabrics/pleated_skirt_normal_512.jpg",
+      "roughness_map": "fabrics/pleated_skirt_roughness_512.jpg",
+      "mean_roughness": 0.65
+    },
+    {
+      "name": "chino_cotton",
+      "pattern": "chino_twill",
+      "normal_map": "fabrics/chino_cotton_normal_512.jpg",
+      "roughness_map": "fabrics/chino_cotton_roughness_512.jpg",
+      "mean_roughness": 0.74
+    },
+    {
+      "name": "leather_shoe",
+      "pattern": "pebble_leather",
+      "normal_map": "fabrics/leather_shoe_normal_512.jpg",
+      "roughness_map": "fabrics/leather_shoe_roughness_512.jpg",
+      "mean_roughness": 0.3741
+    },
+    {
+      "name": "canvas_sneaker",
+      "pattern": "duck_canvas",
+      "normal_map": "fabrics/canvas_sneaker_normal_512.jpg",
+      "roughness_map": "fabrics/canvas_sneaker_roughness_512.jpg",
+      "mean_roughness": 0.84
+    }
+  ]
+}

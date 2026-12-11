@@ -1,16 +1,9 @@
-# Generated 3D outputs & renders
+# Generated 3D outputs & renders (runtime artifacts)
 outputs/
 *.glb
 *.gltf
 *.fbx
-*.blend
 *.blend1
-
-# Large model weights (>100MB GitHub limit) & asset caches
-models/
-*.onnx
-assets/cache/
-assets/mpfb2/
 
 # Python
 __pycache__/
