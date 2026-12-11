@@ -1,0 +1,772 @@
+{
+  "version": "1.0",
+  "personas": [
+    {
+      "id": "M1",
+      "front_photo": "M1/front.jpg",
+      "side_photo": "M1/side.jpg",
+      "front_resolution": [
+        750,
+        1091
+      ],
+      "side_resolution": [
+        750,
+        952
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:Man_wearing_blue_denim_shirt_with_rolled_sleeves,_tan_chinos_1.jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:Man_wearing_blue_denim_shirt_with_rolled_sleeves,_tan_chinos_2.jpg",
+      "license": "CC BY-SA 2.0",
+      "attribution": "Wikimedia Commons contributors (CC BY-SA 2.0)",
+      "personal_details": {
+        "gender": "male",
+        "height": 176,
+        "height_unit": "cm",
+        "weight": 74,
+        "weight_unit": "kg",
+        "age": 27,
+        "body_shape": "athletic",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "slim",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "moderate_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "vintage_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "office",
+          "everyday"
+        ],
+        "wear_style": "sneakers",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "shirt_button_long",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "chinos_trousers",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "loafers_dress",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "slim",
+        "rise": "mid_rise",
+        "length": "full_length",
+        "wash_type": "vintage_wash",
+        "wear_style": "sneakers"
+      },
+      "expected_fitzpatrick_type": 4,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 1.16,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "male",
+        "athletic",
+        "fitz_iv",
+        "button_down",
+        "chinos",
+        "short_fade_wavy_2b",
+        "short_boxed_beard"
+      ]
+    },
+    {
+      "id": "M2",
+      "front_photo": "M2/front.jpg",
+      "side_photo": "M2/side.jpg",
+      "front_resolution": [
+        960,
+        1440
+      ],
+      "side_resolution": [
+        960,
+        1437
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:Urban_Fashion_Shot_(Unsplash).jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:African_Street_Style_Festival,_Shoreditch,_London,_24_July_2016_31.jpg",
+      "license": "CC0 (front) / CC BY-SA 4.0 (side)",
+      "attribution": "Unsplash CC0 via Wikimedia Commons / Garry Knight (CC BY-SA 4.0)",
+      "personal_details": {
+        "gender": "male",
+        "height": 186,
+        "height_unit": "cm",
+        "weight": 69,
+        "weight_unit": "kg",
+        "age": 23,
+        "body_shape": "slim",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "skinny",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "high_stretch",
+        "preferred_look": "tight",
+        "wash_type": "raw_denim"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "everyday"
+        ],
+        "wear_style": "sneakers",
+        "preferred_length": "extra_long"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "tshirt_crew",
+        "outerwear_archetype": "denim_leather_jacket",
+        "bottom_archetype": "chinos_trousers",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "sneakers_low",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "skinny",
+        "rise": "mid_rise",
+        "length": "extra_long",
+        "wash_type": "raw_denim",
+        "wear_style": "sneakers"
+      },
+      "expected_fitzpatrick_type": 6,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 1.14,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "male",
+        "slim",
+        "fitz_vi",
+        "afro_4c_hightop",
+        "clear_glasses",
+        "outerwear_layer",
+        "declothing"
+      ]
+    },
+    {
+      "id": "M3",
+      "front_photo": "M3/front.jpg",
+      "side_photo": "M3/side.jpg",
+      "front_resolution": [
+        960,
+        1440
+      ],
+      "side_resolution": [
+        960,
+        1445
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:Arthur_McBain_at_London_Fashion_Week_2019.jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:2013_LCM_-_David_Gandy_by_Simon_McGill.jpg",
+      "license": "CC BY-SA 4.0 (front) / CC BY-SA 2.0 (side)",
+      "attribution": "Wikimedia Commons (Arthur McBain LFW 2019 CC BY-SA 4.0; Simon McGill CC BY-SA 2.0)",
+      "personal_details": {
+        "gender": "male",
+        "height": 181,
+        "height_unit": "cm",
+        "weight": 96,
+        "weight_unit": "kg",
+        "age": 44,
+        "body_shape": "broad",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "straight",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "non_stretch",
+        "preferred_look": "perfect_fit",
+        "wash_type": "stone_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "office",
+          "fashion"
+        ],
+        "wear_style": "with_boots",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "shirt_button_long",
+        "outerwear_archetype": "blazer_jacket",
+        "bottom_archetype": "chinos_trousers",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "boots_ankle",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "straight",
+        "rise": "mid_rise",
+        "length": "full_length",
+        "wash_type": "stone_wash",
+        "wear_style": "with_boots"
+      },
+      "expected_fitzpatrick_type": 2,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 1.16,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "male",
+        "broad",
+        "fitz_ii",
+        "blazer_jacket",
+        "heavy_stubble",
+        "hands_in_pockets",
+        "with_boots"
+      ]
+    },
+    {
+      "id": "M4",
+      "front_photo": "M4/front.jpg",
+      "side_photo": "M4/side.jpg",
+      "front_resolution": [
+        683,
+        1024
+      ],
+      "side_resolution": [
+        624,
+        1023
+      ],
+      "source_front_url": "https://live.staticflickr.com/7505/27338668396_13a5205df7_b.jpg",
+      "source_side_url": "https://live.staticflickr.com/7298/26764764624_f94b5e793c_b.jpg",
+      "license": "CC BY-SA 2.0",
+      "attribution": "Flickr Openverse (CC BY-SA 2.0)",
+      "personal_details": {
+        "gender": "male",
+        "height": 172,
+        "height_unit": "cm",
+        "weight": 72,
+        "weight_unit": "kg",
+        "age": 31,
+        "body_shape": "straight",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "relaxed",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "moderate_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "enzyme_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "everyday",
+          "outdoor"
+        ],
+        "wear_style": "folded_hem",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "polo_shirt",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "shorts",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "loafers_dress",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "relaxed",
+        "rise": "mid_rise",
+        "length": "full_length",
+        "wash_type": "enzyme_wash",
+        "wear_style": "folded_hem"
+      },
+      "expected_fitzpatrick_type": 3,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 1.15,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "male",
+        "straight",
+        "fitz_iii",
+        "polo_shirt",
+        "shorts",
+        "textured_fringe_1a",
+        "pose_arm_raised"
+      ]
+    },
+    {
+      "id": "M5",
+      "front_photo": "M5/front.jpg",
+      "side_photo": "M5/side.jpg",
+      "front_resolution": [
+        900,
+        1350
+      ],
+      "side_resolution": [
+        900,
+        1602
+      ],
+      "source_front_url": "https://www.pexels.com/photo/8217656/",
+      "source_side_url": "https://www.pexels.com/photo/14664890/",
+      "license": "Pexels License (Free commercial & research use)",
+      "attribution": "Pexels contributors (Photo IDs 8217656, 14664890)",
+      "personal_details": {
+        "gender": "male",
+        "height": 178,
+        "height_unit": "cm",
+        "weight": 108,
+        "weight_unit": "kg",
+        "age": 52,
+        "body_shape": "plus_size",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "relaxed",
+        "preferred_rise": "high_rise",
+        "stretch_preference": "moderate_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "whiskering"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "everyday",
+          "fashion"
+        ],
+        "wear_style": "with_boots",
+        "preferred_length": "extra_long"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "kurta_tunic",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "jeans_relaxed",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "loafers_dress",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "relaxed",
+        "rise": "high_rise",
+        "length": "extra_long",
+        "wash_type": "whiskering",
+        "wear_style": "with_boots"
+      },
+      "expected_fitzpatrick_type": 5,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 1.12,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "male",
+        "plus_size",
+        "fitz_v",
+        "kurta_tunic",
+        "full_beard",
+        "declothing",
+        "tryon_normalize_tunic"
+      ]
+    },
+    {
+      "id": "F1",
+      "front_photo": "F1/front.jpg",
+      "side_photo": "F1/side.jpg",
+      "front_resolution": [
+        960,
+        1326
+      ],
+      "side_resolution": [
+        960,
+        1440
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(11).jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(12).jpg",
+      "license": "CC BY 4.0",
+      "attribution": "Seoul Fashion Week Street Fashion via Wikimedia Commons (CC BY 4.0)",
+      "personal_details": {
+        "gender": "female",
+        "height": 165,
+        "height_unit": "cm",
+        "weight": 55,
+        "weight_unit": "kg",
+        "age": 25,
+        "body_shape": "slim",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "straight",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "non_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "stone_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "everyday",
+          "travel"
+        ],
+        "wear_style": "sneakers",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "tshirt_crew",
+        "outerwear_archetype": "coat_long",
+        "bottom_archetype": "jeans_straight",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "sneakers_low",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "straight",
+        "rise": "mid_rise",
+        "length": "full_length",
+        "wash_type": "stone_wash",
+        "wear_style": "sneakers"
+      },
+      "expected_fitzpatrick_type": 2,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 0.88,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "female",
+        "slim",
+        "fitz_ii",
+        "coat_long",
+        "jeans_straight",
+        "sneakers_low",
+        "paired_front_side"
+      ]
+    },
+    {
+      "id": "F2",
+      "front_photo": "F2/front.jpg",
+      "side_photo": "F2/side.jpg",
+      "front_resolution": [
+        960,
+        1260
+      ],
+      "side_resolution": [
+        960,
+        1326
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(24).jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(25).jpg",
+      "license": "CC BY 4.0",
+      "attribution": "Seoul Fashion Week Street Fashion via Wikimedia Commons (CC BY 4.0)",
+      "personal_details": {
+        "gender": "female",
+        "height": 162,
+        "height_unit": "cm",
+        "weight": 68,
+        "weight_unit": "kg",
+        "age": 29,
+        "body_shape": "curvy",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "skinny",
+        "preferred_rise": "high_rise",
+        "stretch_preference": "high_stretch",
+        "preferred_look": "tight",
+        "wash_type": "bleach_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "fashion"
+        ],
+        "wear_style": "heels",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "none",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "none",
+        "fullbody_archetype": "dress_bodycon",
+        "footwear_archetype": "heels",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "skinny",
+        "rise": "high_rise",
+        "length": "full_length",
+        "wash_type": "bleach_wash",
+        "wear_style": "heels"
+      },
+      "expected_fitzpatrick_type": 4,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 0.85,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "female",
+        "curvy",
+        "fitz_iv",
+        "hand_on_hip",
+        "heels",
+        "dress_bodycon",
+        "paired_front_side"
+      ]
+    },
+    {
+      "id": "F3",
+      "front_photo": "F3/front.jpg",
+      "side_photo": "F3/side.jpg",
+      "front_resolution": [
+        960,
+        1437
+      ],
+      "side_resolution": [
+        960,
+        1440
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:African_Street_Style_Festival,_Shoreditch,_London,_24_July_2016_15.jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:Laughing_woman_in_floral_dress_(Unsplash).jpg",
+      "license": "CC BY-SA 4.0 (front) / CC0 (side)",
+      "attribution": "Garry Knight (CC BY-SA 4.0) / Unsplash CC0 via Wikimedia Commons",
+      "personal_details": {
+        "gender": "female",
+        "height": 171,
+        "height_unit": "cm",
+        "weight": 63,
+        "weight_unit": "kg",
+        "age": 24,
+        "body_shape": "athletic",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "bootcut",
+        "preferred_rise": "mid_rise",
+        "stretch_preference": "moderate_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "vintage_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "everyday",
+          "outdoor"
+        ],
+        "wear_style": "sneakers",
+        "preferred_length": "extra_long"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "shirt_button_long",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "jeans_straight",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "sandals_flats",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "bootcut",
+        "rise": "mid_rise",
+        "length": "extra_long",
+        "wash_type": "vintage_wash",
+        "wear_style": "sneakers"
+      },
+      "expected_fitzpatrick_type": 6,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 0.9,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "female",
+        "athletic",
+        "fitz_vi",
+        "long_braids_4b",
+        "sandals_flats",
+        "melanin_pbr"
+      ]
+    },
+    {
+      "id": "F4",
+      "front_photo": "F4/front.jpg",
+      "side_photo": "F4/side.jpg",
+      "front_resolution": [
+        960,
+        1326
+      ],
+      "side_resolution": [
+        960,
+        1326
+      ],
+      "source_front_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(10).jpg",
+      "source_side_url": "https://commons.wikimedia.org/wiki/File:2018_FW_%ED%97%A4%EB%9D%BC%EC%84%9C%EC%9A%B8%ED%8C%A8%EC%85%98%EC%9C%84%ED%81%AC_%EC%8A%A4%ED%8A%B8%EB%A6%BF_%ED%8C%A8%EC%85%98_(37).jpg",
+      "license": "CC BY 4.0",
+      "attribution": "Seoul Fashion Week Street Fashion via Wikimedia Commons (CC BY 4.0)",
+      "personal_details": {
+        "gender": "female",
+        "height": 160,
+        "height_unit": "cm",
+        "weight": 54,
+        "weight_unit": "kg",
+        "age": 35,
+        "body_shape": "straight",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "wide_leg",
+        "preferred_rise": "high_rise",
+        "stretch_preference": "non_stretch",
+        "preferred_look": "perfect_fit",
+        "wash_type": "raw_denim"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "office",
+          "everyday"
+        ],
+        "wear_style": "with_boots",
+        "preferred_length": "full_length"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "tshirt_vneck",
+        "outerwear_archetype": "cardigan_open",
+        "bottom_archetype": "skirt_midi_maxi",
+        "fullbody_archetype": "none",
+        "footwear_archetype": "heels",
+        "hijab_detected": false
+      },
+      "expected_tryon_catalog": {
+        "cut": "wide_leg",
+        "rise": "high_rise",
+        "length": "full_length",
+        "wash_type": "raw_denim",
+        "wear_style": "with_boots"
+      },
+      "expected_fitzpatrick_type": 3,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 0.88,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "female",
+        "straight",
+        "fitz_iii",
+        "blunt_bob_bangs_1a",
+        "cardigan_open",
+        "skirt_midi_maxi",
+        "brows_occluded_bangs"
+      ]
+    },
+    {
+      "id": "F5",
+      "front_photo": "F5/front.jpg",
+      "side_photo": "F5/side.jpg",
+      "front_resolution": [
+        900,
+        1353
+      ],
+      "side_resolution": [
+        900,
+        1350
+      ],
+      "source_front_url": "https://www.pexels.com/photo/15752106/",
+      "source_side_url": "https://www.pexels.com/photo/6281959/",
+      "license": "Pexels License (Free commercial & research use)",
+      "attribution": "Pexels contributors (Photo IDs 15752106, 6281959)",
+      "personal_details": {
+        "gender": "female",
+        "height": 166,
+        "height_unit": "cm",
+        "weight": 92,
+        "weight_unit": "kg",
+        "age": 38,
+        "body_shape": "plus_size",
+        "sizing_method": "body_scan"
+      },
+      "style_preferences": {
+        "preferred_fit": "wide_leg",
+        "preferred_rise": "high_rise",
+        "stretch_preference": "moderate_stretch",
+        "preferred_look": "relaxed",
+        "wash_type": "enzyme_wash"
+      },
+      "lifestyle_questions": {
+        "wear_for": [
+          "office",
+          "fashion"
+        ],
+        "wear_style": "folded_hem",
+        "preferred_length": "extra_long"
+      },
+      "expected_detected_outfit": {
+        "top_archetype": "kurta_tunic",
+        "outerwear_archetype": "none",
+        "bottom_archetype": "none",
+        "fullbody_archetype": "dress_maxi",
+        "footwear_archetype": "heels",
+        "hijab_detected": true
+      },
+      "expected_tryon_catalog": {
+        "cut": "wide_leg",
+        "rise": "high_rise",
+        "length": "extra_long",
+        "wash_type": "enzyme_wash",
+        "wear_style": "folded_hem"
+      },
+      "expected_fitzpatrick_type": 5,
+      "proportion_bounds": {
+        "head_units_min": 6.8,
+        "head_units_max": 8.2,
+        "shoulder_hip_ratio_min": 0.85,
+        "thigh_hip_ratio_max": 0.65,
+        "upper_arm_to_chest_min": 0.25,
+        "upper_arm_to_chest_max": 0.42,
+        "arm_hang_deg_max": 18.0,
+        "grounded_min_z_abs_max": 0.01
+      },
+      "qa_tags": [
+        "female",
+        "plus_size",
+        "fitz_v",
+        "hijab",
+        "modest",
+        "declothing",
+        "tryon_normalize_dress"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/**
+ * Reference HTTP client for Laravel (AiBodyScanService / FitJourneyService)
+ * to communicate with the Python + Headless Blender 3D worker over VPC.
+ *
+ * NOTE: Copy/adapt into app/Services/ when ready to switch from local PHP GLB.
+ */
+class Python3dWorkerClient
+{
+    public function __construct(
+        private readonly string $baseUrl,
+        private readonly string $internalToken,
+        private readonly int $timeoutSec = 60,
+    ) {}
+
+    public function analyzeBodyScan(
+        string $gender,
+        float $heightCm,
+        ?float $weightKg = null,
+        ?string $frontPhotoPath = null,
+        ?string $sidePhotoPath = null,
+    ): array {
+        $request = Http::timeout($this->timeoutSec)
+            ->withHeaders(['X-Internal-Token' => $this->internalToken]);
+
+        if ($frontPhotoPath && is_file($frontPhotoPath)) {
+            $request = $request->attach('front_photo', fopen($frontPhotoPath, 'r'), basename($frontPhotoPath));
+        }
+        if ($sidePhotoPath && is_file($sidePhotoPath)) {
+            $request = $request->attach('side_photo', fopen($sidePhotoPath, 'r'), basename($sidePhotoPath));
+        }
+
+        $payload = ['gender' => $gender, 'height_cm' => (string) $heightCm];
+        if ($weightKg !== null) {
+            $payload['weight_kg'] = (string) $weightKg;
+        }
+
+        $response = $request->post("{$this->baseUrl}/v1/body-scan/analyze", $payload);
+        if (!$response->successful()) {
+            throw new RuntimeException("Python body-scan failed: {$response->status()} {$response->body()}");
+        }
+
+        return $response->json();
+    }
+
+    public function generateAvatarGlb(array $params, ?string $photoPath = null): array
+    {
+        $request = Http::timeout($this->timeoutSec)
+            ->withHeaders(['X-Internal-Token' => $this->internalToken]);
+
+        if ($photoPath && is_file($photoPath)) {
+            $request = $request->attach('photo', fopen($photoPath, 'r'), basename($photoPath));
+        }
+
+        $response = $request->post("{$this->baseUrl}/v1/avatar/generate", $params);
+        if (!$response->successful()) {
+            throw new RuntimeException("Python avatar-generate failed: {$response->status()} {$response->body()}");
+        }
+
+        return $response->json();
+    }
+}

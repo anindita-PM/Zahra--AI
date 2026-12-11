@@ -1,0 +1,190 @@
+{
+  "hair": {
+    "buzz": "mpfb2/data/hair/short01/short01.mhclo",
+    "short_crop": "mpfb2/data/hair/short02/short02.mhclo",
+    "short_wavy": "mpfb2/data/hair/short_fade_wavy_2b/short_fade_wavy_2b.mhclo",
+    "short_fade_wavy_2b": "mpfb2/data/hair/short_fade_wavy_2b/short_fade_wavy_2b.mhclo",
+    "afro_4c_hightop": "mpfb2/data/hair/afro_4c_hightop/afro_4c_hightop.mhclo",
+    "side_part_1b": "mpfb2/data/hair/side_part_1b/side_part_1b.mhclo",
+    "textured_fringe_1a": "mpfb2/data/hair/textured_fringe_1a/textured_fringe_1a.mhclo",
+    "short_curly_3b": "mpfb2/data/hair/short_curly_3b/short_curly_3b.mhclo",
+    "short_messy": "mpfb2/data/hair/cortu_short_messy_hair/cortu_short_messy_hair.mhclo",
+    "short_curly": "mpfb2/data/hair/short_curly_3b/short_curly_3b.mhclo",
+    "afro": "mpfb2/data/hair/afro01/afro01.mhclo",
+    "bob": "mpfb2/data/hair/toigo_blunt_bob/toigo_blunt_bob.mhclo",
+    "bob_bangs": "mpfb2/data/hair/toigo_blunt_bob_with_bangs/toigo_blunt_bob_with_bangs.mhclo",
+    "blunt_bob_bangs_1a": "mpfb2/data/hair/toigo_blunt_bob_with_bangs/toigo_blunt_bob_with_bangs.mhclo",
+    "curled_bob": "mpfb2/data/hair/toigo_curled_under_bob/toigo_curled_under_bob.mhclo",
+    "shoulder_straight": "mpfb2/data/hair/toigo_inverted_bob/toigo_inverted_bob.mhclo",
+    "shoulder_wavy": "mpfb2/data/hair/layered_shoulder_waves_2c/layered_shoulder_waves_2c.mhclo",
+    "layered_shoulder_waves_2c": "mpfb2/data/hair/layered_shoulder_waves_2c/layered_shoulder_waves_2c.mhclo",
+    "shoulder_bangs": "mpfb2/data/hair/toigo_inverted_bob_with_bangs/toigo_inverted_bob_with_bangs.mhclo",
+    "long_straight": "mpfb2/data/hair/culturalibre_hair_01/culturalibre_hair_01.mhclo",
+    "long_bangs": "mpfb2/data/hair/cortu_straight_bangs/cortu_straight_bangs.mhclo",
+    "long_wavy": "mpfb2/data/hair/culturalibre_hair_01/culturalibre_hair_01.mhclo",
+    "long_curly": "mpfb2/data/hair/culturalibre_hair_01/culturalibre_hair_01.mhclo",
+    "long_braids_4b": "mpfb2/data/hair/long_braids_4b/long_braids_4b.mhclo",
+    "shaggy": "mpfb2/data/hair/cortu_shaggy_green_hair/cortu_shaggy_green_hair.mhclo",
+    "ponytail": "mpfb2/data/hair/ponytail01/ponytail01.mhclo",
+    "bun": "mpfb2/data/hair/rehmanpolanski_hair_bun_brown/rehmanpolanski_hair_bun_brown.mhclo",
+    "high_bun": "mpfb2/data/hair/high_bun_1b/high_bun_1b.mhclo",
+    "high_bun_1b": "mpfb2/data/hair/high_bun_1b/high_bun_1b.mhclo",
+    "braid": "mpfb2/data/hair/long_braids_4b/long_braids_4b.mhclo",
+    "double_braid": "mpfb2/data/hair/elvs_double_mh_braid/elvs_double_mh_braid.mhclo",
+    "french_braid_bun": "mpfb2/data/hair/elvs_reverse_french_braid_bun/elvs_reverse_french_braid_bun.mhclo",
+    "hijab": "garments/headwear/hijab.mhclo"
+  },
+  "tops": {
+    "tshirt_crew": "garments/tops/tshirt_crew.mhclo",
+    "tshirt_vneck": "garments/tops/tshirt_vneck.mhclo",
+    "shirt_button_short": "garments/tops/shirt_button_short.mhclo",
+    "shirt_button_long": "garments/tops/shirt_button_long.mhclo",
+    "polo_shirt": "garments/tops/polo_shirt.mhclo",
+    "tank_sleeveless": "garments/tops/tank_sleeveless.mhclo",
+    "crop_top": "garments/tops/crop_top.mhclo",
+    "hoodie": "garments/tops/hoodie.mhclo",
+    "sweater_knit": "garments/tops/sweater_knit.mhclo",
+    "kurta_tunic": "garments/tops/kurta_tunic.mhclo",
+    "tank_top": "garments/tops/tank_sleeveless.mhclo",
+    "tshirt_fitted": "garments/tops/tshirt_crew.mhclo",
+    "tshirt_relaxed": "garments/tops/tshirt_crew.mhclo",
+    "longsleeve_tee": "garments/tops/sweater_knit.mhclo",
+    "button_shirt": "garments/tops/shirt_button_long.mhclo",
+    "hoodie_sweater": "garments/tops/hoodie.mhclo"
+  },
+  "outerwear": {
+    "blazer_jacket": "garments/outerwear/blazer_jacket.mhclo",
+    "denim_leather_jacket": "garments/outerwear/denim_leather_jacket.mhclo",
+    "cardigan_open": "garments/outerwear/cardigan_open.mhclo",
+    "coat_long": "garments/outerwear/coat_long.mhclo"
+  },
+  "bottoms": {
+    "jeans_skinny": "garments/bottoms/jeans_skinny.mhclo",
+    "jeans_slim": "garments/bottoms/jeans_slim.mhclo",
+    "jeans_straight": "garments/bottoms/jeans_straight.mhclo",
+    "jeans_relaxed": "garments/bottoms/jeans_relaxed.mhclo",
+    "jeans_bootcut": "garments/bottoms/jeans_bootcut.mhclo",
+    "jeans_wide_leg": "garments/bottoms/jeans_wide_leg.mhclo",
+    "chinos_trousers": "garments/bottoms/chinos_trousers.mhclo",
+    "joggers": "garments/bottoms/joggers.mhclo",
+    "shorts": "garments/bottoms/shorts.mhclo",
+    "leggings": "garments/bottoms/leggings.mhclo",
+    "skirt_mini": "garments/bottoms/skirt_mini.mhclo",
+    "skirt_midi_maxi": "garments/bottoms/skirt_midi_maxi.mhclo",
+    "skinny": "garments/bottoms/jeans_skinny.mhclo",
+    "slim": "garments/bottoms/jeans_slim.mhclo",
+    "straight": "garments/bottoms/jeans_straight.mhclo",
+    "bootcut": "garments/bottoms/jeans_bootcut.mhclo",
+    "relaxed": "garments/bottoms/jeans_relaxed.mhclo",
+    "wide": "garments/bottoms/jeans_wide_leg.mhclo"
+  },
+  "dresses": {
+    "dress_mini": "garments/dresses/dress_mini.mhclo",
+    "dress_midi_aline": "garments/dresses/dress_midi_aline.mhclo",
+    "dress_maxi": "garments/dresses/dress_maxi.mhclo",
+    "dress_bodycon": "garments/dresses/dress_bodycon.mhclo"
+  },
+  "footwear": {
+    "sneakers_low": "garments/footwear/sneakers_low.mhclo",
+    "boots_ankle": "garments/footwear/boots_ankle.mhclo",
+    "loafers_dress": "garments/footwear/loafers_dress.mhclo",
+    "heels": "garments/footwear/heels.mhclo",
+    "sandals_flats": "garments/footwear/sandals_flats.mhclo",
+    "sneakers": "garments/footwear/sneakers_low.mhclo",
+    "with_boots": "garments/footwear/boots_ankle.mhclo",
+    "boots": "garments/footwear/boots_ankle.mhclo",
+    "dress": "garments/footwear/loafers_dress.mhclo",
+    "folded_hem": "garments/footwear/sneakers_low.mhclo"
+  },
+  "headwear": {
+    "hijab": "garments/headwear/hijab.mhclo",
+    "cap_hat": "garments/headwear/cap_hat.mhclo",
+    "fedora": "mpfb2/data/clothes/fedora01/fedora01.mhclo"
+  },
+  "facial_hair": {
+    "short_boxed_beard": "garments/facial_hair/short_boxed_beard.mhclo",
+    "full_beard": "garments/facial_hair/full_beard.mhclo"
+  },
+  "aliases": {
+    "bottoms": {
+      "wide_leg": "wide",
+      "baggy": "wide"
+    },
+    "hair": {
+      "wavy_2b": "short_fade_wavy_2b",
+      "coily_4c": "afro_4c_hightop",
+      "afro_4c": "afro_4c_hightop",
+      "side_part": "side_part_1b",
+      "textured_fringe": "textured_fringe_1a",
+      "curly_3b": "short_curly_3b",
+      "shoulder_2c": "layered_shoulder_waves_2c",
+      "braids_4b": "long_braids_4b",
+      "blunt_bob_with_bangs": "blunt_bob_bangs_1a"
+    },
+    "footwear": {
+      "with_heels": "heels",
+      "loafers": "loafers_dress",
+      "sandals": "sandals_flats",
+      "flats": "sandals_flats"
+    }
+  },
+  "garments": {
+    "tshirt_crew": {"path": "garments/tops/tshirt_crew.mhclo", "slot": "top", "archetype": "tshirt_crew", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "tshirt_vneck": {"path": "garments/tops/tshirt_vneck.mhclo", "slot": "top", "archetype": "tshirt_vneck", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "shirt_button_short": {"path": "garments/tops/shirt_button_short.mhclo", "slot": "top", "archetype": "shirt_button_short", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "oxford_poplin", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "shirt_button_long": {"path": "garments/tops/shirt_button_long.mhclo", "slot": "top", "archetype": "shirt_button_long", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "oxford_poplin", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "polo_shirt": {"path": "garments/tops/polo_shirt.mhclo", "slot": "top", "archetype": "polo_shirt", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "tank_sleeveless": {"path": "garments/tops/tank_sleeveless.mhclo", "slot": "top", "archetype": "tank_sleeveless", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "crop_top": {"path": "garments/tops/crop_top.mhclo", "slot": "top", "archetype": "crop_top", "gender_fit": "female", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "hoodie": {"path": "garments/tops/hoodie.mhclo", "slot": "top", "archetype": "hoodie", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "hoodie_fleece", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "sweater_knit": {"path": "garments/tops/sweater_knit.mhclo", "slot": "top", "archetype": "sweater_knit", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "hoodie_fleece", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "kurta_tunic": {"path": "garments/tops/kurta_tunic.mhclo", "slot": "top", "archetype": "kurta_tunic", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "oxford_poplin", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+
+    "blazer_jacket": {"path": "garments/outerwear/blazer_jacket.mhclo", "slot": "outerwear", "archetype": "blazer_jacket", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "wool_blazer", "supports_custom_cut": false, "open_boundary_margin_mm": 14},
+    "denim_leather_jacket": {"path": "garments/outerwear/denim_leather_jacket.mhclo", "slot": "outerwear", "archetype": "denim_leather_jacket", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "denim_twill", "supports_custom_cut": false, "open_boundary_margin_mm": 14},
+    "cardigan_open": {"path": "garments/outerwear/cardigan_open.mhclo", "slot": "outerwear", "archetype": "cardigan_open", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "hoodie_fleece", "supports_custom_cut": false, "open_boundary_margin_mm": 14},
+    "coat_long": {"path": "garments/outerwear/coat_long.mhclo", "slot": "outerwear", "archetype": "coat_long", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "wool_blazer", "supports_custom_cut": false, "open_boundary_margin_mm": 14},
+
+    "jeans_skinny": {"path": "garments/bottoms/jeans_skinny.mhclo", "slot": "bottom", "archetype": "jeans_skinny", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "jeans_slim": {"path": "garments/bottoms/jeans_slim.mhclo", "slot": "bottom", "archetype": "jeans_slim", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "jeans_straight": {"path": "garments/bottoms/jeans_straight.mhclo", "slot": "bottom", "archetype": "jeans_straight", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "jeans_relaxed": {"path": "garments/bottoms/jeans_relaxed.mhclo", "slot": "bottom", "archetype": "jeans_relaxed", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "jeans_bootcut": {"path": "garments/bottoms/jeans_bootcut.mhclo", "slot": "bottom", "archetype": "jeans_bootcut", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "jeans_wide_leg": {"path": "garments/bottoms/jeans_wide_leg.mhclo", "slot": "bottom", "archetype": "jeans_wide_leg", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "denim_twill", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "chinos_trousers": {"path": "garments/bottoms/chinos_trousers.mhclo", "slot": "bottom", "archetype": "chinos_trousers", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "chino_cotton", "supports_custom_cut": true, "open_boundary_margin_mm": 12},
+    "joggers": {"path": "garments/bottoms/joggers.mhclo", "slot": "bottom", "archetype": "joggers", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "hoodie_fleece", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "shorts": {"path": "garments/bottoms/shorts.mhclo", "slot": "bottom", "archetype": "shorts", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "chino_cotton", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "leggings": {"path": "garments/bottoms/leggings.mhclo", "slot": "bottom", "archetype": "leggings", "gender_fit": "female", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "skirt_mini": {"path": "garments/bottoms/skirt_mini.mhclo", "slot": "bottom", "archetype": "skirt_mini", "gender_fit": "female", "layer_order": 1, "fabric_preset": "pleated_skirt", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "skirt_midi_maxi": {"path": "garments/bottoms/skirt_midi_maxi.mhclo", "slot": "bottom", "archetype": "skirt_midi_maxi", "gender_fit": "female", "layer_order": 1, "fabric_preset": "pleated_skirt", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+
+    "dress_mini": {"path": "garments/dresses/dress_mini.mhclo", "slot": "fullbody", "archetype": "dress_mini", "gender_fit": "female", "layer_order": 1, "fabric_preset": "chiffon_dress", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "dress_midi_aline": {"path": "garments/dresses/dress_midi_aline.mhclo", "slot": "fullbody", "archetype": "dress_midi_aline", "gender_fit": "female", "layer_order": 1, "fabric_preset": "chiffon_dress", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "dress_maxi": {"path": "garments/dresses/dress_maxi.mhclo", "slot": "fullbody", "archetype": "dress_maxi", "gender_fit": "female", "layer_order": 1, "fabric_preset": "chiffon_dress", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+    "dress_bodycon": {"path": "garments/dresses/dress_bodycon.mhclo", "slot": "fullbody", "archetype": "dress_bodycon", "gender_fit": "female", "layer_order": 1, "fabric_preset": "cotton_jersey", "supports_custom_cut": false, "open_boundary_margin_mm": 12},
+
+    "sneakers_low": {"path": "garments/footwear/sneakers_low.mhclo", "slot": "footwear", "archetype": "sneakers_low", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "canvas_sneaker", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+    "boots_ankle": {"path": "garments/footwear/boots_ankle.mhclo", "slot": "footwear", "archetype": "boots_ankle", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "leather_shoe", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+    "loafers_dress": {"path": "garments/footwear/loafers_dress.mhclo", "slot": "footwear", "archetype": "loafers_dress", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "leather_shoe", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+    "heels": {"path": "garments/footwear/heels.mhclo", "slot": "footwear", "archetype": "heels", "gender_fit": "female", "layer_order": 1, "fabric_preset": "leather_shoe", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+    "sandals_flats": {"path": "garments/footwear/sandals_flats.mhclo", "slot": "footwear", "archetype": "sandals_flats", "gender_fit": "unisex", "layer_order": 1, "fabric_preset": "leather_shoe", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+
+    "hijab": {"path": "garments/headwear/hijab.mhclo", "slot": "headwear", "archetype": "hijab", "gender_fit": "female", "layer_order": 3, "fabric_preset": "chiffon_dress", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+    "cap_hat": {"path": "garments/headwear/cap_hat.mhclo", "slot": "headwear", "archetype": "cap_hat", "gender_fit": "unisex", "layer_order": 3, "fabric_preset": "chino_cotton", "supports_custom_cut": false, "open_boundary_margin_mm": 10},
+
+    "short_boxed_beard": {"path": "garments/facial_hair/short_boxed_beard.mhclo", "slot": "facial_hair", "archetype": "short_boxed_beard", "gender_fit": "male", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "full_beard": {"path": "garments/facial_hair/full_beard.mhclo", "slot": "facial_hair", "archetype": "full_beard", "gender_fit": "male", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8}
+  },
+  "hair_metadata": {
+    "short_fade_wavy_2b": {"path": "mpfb2/data/hair/short_fade_wavy_2b/short_fade_wavy_2b.mhclo", "slot": "hair", "archetype": "short_fade_wavy_2b", "andre_walker": "2B", "gender_fit": "male", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "afro_4c_hightop": {"path": "mpfb2/data/hair/afro_4c_hightop/afro_4c_hightop.mhclo", "slot": "hair", "archetype": "afro_4c_hightop", "andre_walker": "4C", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "side_part_1b": {"path": "mpfb2/data/hair/side_part_1b/side_part_1b.mhclo", "slot": "hair", "archetype": "side_part_1b", "andre_walker": "1B", "gender_fit": "male", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "textured_fringe_1a": {"path": "mpfb2/data/hair/textured_fringe_1a/textured_fringe_1a.mhclo", "slot": "hair", "archetype": "textured_fringe_1a", "andre_walker": "1A", "gender_fit": "male", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "short_curly_3b": {"path": "mpfb2/data/hair/short_curly_3b/short_curly_3b.mhclo", "slot": "hair", "archetype": "short_curly_3b", "andre_walker": "3B", "gender_fit": "unisex", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "high_bun_1b": {"path": "mpfb2/data/hair/high_bun_1b/high_bun_1b.mhclo", "slot": "hair", "archetype": "high_bun_1b", "andre_walker": "1B", "gender_fit": "female", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "layered_shoulder_waves_2c": {"path": "mpfb2/data/hair/layered_shoulder_waves_2c/layered_shoulder_waves_2c.mhclo", "slot": "hair", "archetype": "layered_shoulder_waves_2c", "andre_walker": "2C", "gender_fit": "female", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "long_braids_4b": {"path": "mpfb2/data/hair/long_braids_4b/long_braids_4b.mhclo", "slot": "hair", "archetype": "long_braids_4b", "andre_walker": "4B", "gender_fit": "female", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "blunt_bob_bangs_1a": {"path": "mpfb2/data/hair/toigo_blunt_bob_with_bangs/toigo_blunt_bob_with_bangs.mhclo", "slot": "hair", "archetype": "blunt_bob_bangs_1a", "andre_walker": "1A", "gender_fit": "female", "layer_order": 2, "fabric_preset": "hair_strand", "supports_custom_cut": false, "open_boundary_margin_mm": 8},
+    "hijab": {"path": "garments/headwear/hijab.mhclo", "slot": "headwear", "archetype": "hijab", "andre_walker": "covered", "gender_fit": "female", "layer_order": 3, "fabric_preset": "chiffon_dress", "supports_custom_cut": false, "open_boundary_margin_mm": 10}
+  }
+}

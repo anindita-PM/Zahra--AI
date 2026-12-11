@@ -1,0 +1,37 @@
+# Generated 3D outputs & renders
+outputs/
+*.glb
+*.gltf
+*.fbx
+*.blend
+*.blend1
+
+# Large model weights (>100MB GitHub limit) & asset caches
+models/
+*.onnx
+assets/cache/
+assets/mpfb2/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables (keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Logs & OS / IDE
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
