@@ -838,19 +838,60 @@ def _make_textured_hair_material(hair_path: Path, hair_hex: str):
     return mat
 
 
+def _apply_clean_footwear_uvs(shoes) -> None:
+    """Assign seam-free normalized height (v) and front-to-back (u) UVs per shoe."""
+    if shoes is None or not shoes.data.vertices or not shoes.data.polygons:
+        return
+    mw = shoes.matrix_world
+    world = [mw @ v.co for v in shoes.data.vertices]
+    zs = [p.z for p in world]
+    xs = [p.x for p in world]
+    z0, z1 = min(zs), max(zs)
+    shoe_h = max(0.05, z1 - z0)
+    mid_x = 0.5 * (min(xs) + max(xs))
+
+    centers = {}
+    for sign in (-1, 1):
+        pts = [p for p in world if (p.x >= mid_x if sign > 0 else p.x < mid_x)]
+        if pts:
+            centers[sign] = (
+                sum(p.x for p in pts) / len(pts),
+                sum(p.y for p in pts) / len(pts),
+            )
+    if not centers:
+        return
+
+    uv_layer = shoes.data.uv_layers.active or shoes.data.uv_layers.new(name="UVMap")
+    uv_data = uv_layer.data
+    for poly in shoes.data.polygons:
+        for li in poly.loop_indices:
+            vi = shoes.data.loops[li].vertex_index
+            p = world[vi]
+            sign = 1 if p.x >= mid_x else -1
+            cx, cy = centers.get(sign) or next(iter(centers.values()))
+            # Avatar faces -Y: theta=0 is center front (toe/instep), pi is back heel
+            theta = abs(math.atan2(p.x - cx, -(p.y - cy)))
+            u = max(0.02, min(0.98, theta / math.pi))
+            v = max(0.01, min(0.99, (p.z - z0) / shoe_h))
+            uv_data[li].uv = (u, v)
+
+
 def _make_textured_footwear_material(
     shoe_path: Path,
     shoe_hex: str | None,
     shoe_key: str = "sneakers_low",
     assets_dir: Path | None = None,
+    shoes_obj=None,
 ):
-    """Dual-zone PBR footwear material (upper leather/canvas vs outsole + welt stitching AO, JPEG Q=86)."""
+    """Dual-zone PBR footwear material (upper leather/canvas vs clean horizontal outsole + welt AO, JPEG Q=86)."""
+    if shoes_obj is not None:
+        _apply_clean_footwear_uvs(shoes_obj)
     specs = {
-        "sneakers_low": ("canvas_sneaker", 0.395, 0.80, (0.91, 0.90, 0.88), 0.70, 0.16),
-        "boots_ankle": ("leather_shoe", 0.435, 0.42, (0.14, 0.13, 0.13), 0.68, 0.34),
-        "loafers_dress": ("leather_shoe", 0.250, 0.35, (0.16, 0.13, 0.11), 0.62, 0.42),
-        "heels": ("leather_shoe", 0.280, 0.30, (0.15, 0.12, 0.12), 0.55, 0.48),
-        "sandals_flats": ("leather_shoe", 0.165, 0.46, (0.36, 0.26, 0.18), 0.66, 0.28),
+        "sneakers_low": ("canvas_sneaker", 0.165, 0.78, (0.91, 0.90, 0.88), 0.70, 0.18),
+        "boots_ankle": ("leather_shoe", 0.105, 0.42, (0.14, 0.12, 0.11), 0.68, 0.34),
+        "loafers_dress": ("leather_shoe", 0.155, 0.35, (0.16, 0.13, 0.11), 0.62, 0.42),
+        "heels": ("leather_shoe", 0.120, 0.30, (0.15, 0.12, 0.12), 0.55, 0.48),
+        "sandals_flats": ("leather_shoe", 0.200, 0.46, (0.36, 0.26, 0.18), 0.66, 0.28),
     }
     preset, sole_v_max, upper_rough, sole_rgb, sole_rough, spec_lvl = specs.get(
         shoe_key, specs["sneakers_low"]
@@ -866,10 +907,10 @@ def _make_textured_footwear_material(
 
         v_grid = (np.arange(size, dtype=np.float32)[:, None] + 0.5) / float(size)
         u_grid = (np.arange(size, dtype=np.float32)[None, :] + 0.5) / float(size)
-        sole_mask = np.clip((sole_v_max + 0.012 - v_grid) / 0.024, 0.0, 1.0)
-        welt_band = np.exp(-((v_grid - sole_v_max) / 0.018) ** 2)
+        sole_mask = np.clip((sole_v_max + 0.008 - v_grid) / 0.016, 0.0, 1.0)
+        welt_band = np.exp(-((v_grid - sole_v_max) / 0.012) ** 2)
         stitch_pulse = 0.5 + 0.5 * np.cos(2.0 * math.pi * 48.0 * u_grid)
-        stitch_ao = 1.0 - 0.32 * welt_band * (0.55 + 0.45 * stitch_pulse)
+        stitch_ao = 1.0 - 0.28 * welt_band * (0.55 + 0.45 * stitch_pulse)
 
         # Load cached fabric normal/roughness if available
         cache_fab = (assets_dir / "cache" / "fabrics") if assets_dir else (shoe_path.parents[2] / "cache" / "fabrics")
@@ -882,7 +923,7 @@ def _make_textured_footwear_material(
             px = None
 
         target_rgb = np.array(
-            hex_to_rgb(shoe_hex or ("#e6e6e4" if preset == "canvas_sneaker" else "#2a2422")),
+            hex_to_rgb(shoe_hex or ("#e6e6e4" if preset == "canvas_sneaker" else "#2b211c")),
             dtype=np.float32,
         ).reshape(1, 1, 3)
 
@@ -893,18 +934,17 @@ def _make_textured_footwear_material(
             tinted = np.clip(target_rgb * rel_lum[:, :, None], 0.0, 1.0)
             upper_rgb = np.clip(0.25 * px + 0.75 * tinted, 0.0, 1.0)
         else:
-            # Dual-zone procedural leather/canvas grain + tongue/eyestay subtle shading
             weave_shade = (
-                0.95 + 0.05 * (c_rough[:, :, 0] - 0.5) * 4.0
+                0.96 + 0.04 * (c_rough[:, :, 0] - 0.5) * 3.5
                 if c_rough is not None
-                else 0.94 + 0.04 * np.sin(2.0 * math.pi * 64.0 * u_grid) * np.sin(2.0 * math.pi * 64.0 * v_grid)
+                else 0.95 + 0.03 * np.sin(2.0 * math.pi * 64.0 * u_grid) * np.sin(2.0 * math.pi * 64.0 * v_grid)
             )
             upper_rgb = np.clip(target_rgb * weave_shade[:, :, None], 0.0, 1.0)
-            # Subtle welt stitching highlight
-            stitch_col = np.array([0.82, 0.78, 0.72], dtype=np.float32).reshape(1, 1, 3)
+            # Subtle welt stitching along sole junction
+            stitch_col = np.array([0.42, 0.34, 0.28] if shoe_key == "boots_ankle" else [0.82, 0.78, 0.72], dtype=np.float32).reshape(1, 1, 3)
             upper_rgb = np.clip(
-                upper_rgb * (1.0 - 0.25 * welt_band[:, :, None] * stitch_pulse[:, :, None])
-                + stitch_col * (0.25 * welt_band[:, :, None] * stitch_pulse[:, :, None]),
+                upper_rgb * (1.0 - 0.20 * welt_band[:, :, None] * stitch_pulse[:, :, None])
+                + stitch_col * (0.20 * welt_band[:, :, None] * stitch_pulse[:, :, None]),
                 0.0,
                 1.0,
             )
@@ -919,24 +959,28 @@ def _make_textured_footwear_material(
             0.0,
             1.0,
         )
-        if shoe_key in ("boots_ankle", "sneakers_low"):
-            upper = v_grid > (sole_v_max + 0.02)
+        if shoe_key == "boots_ankle":
+            upper = v_grid > (sole_v_max + 0.015)
+            grain = 0.97 + 0.03 * np.sin(2.0 * math.pi * 52.0 * u_grid) * np.sin(2.0 * math.pi * 34.0 * v_grid)
+            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * np.where(upper, grain, 1.0)[:, :, None], 0.0, 1.0)
+            collar = np.exp(-((v_grid - 0.94) / 0.015) ** 2)
+            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * (1.0 - 0.22 * collar[:, :, None]), 0.0, 1.0)
+        elif shoe_key == "sneakers_low":
+            upper = v_grid > (sole_v_max + 0.015)
             grain = 0.965 + 0.035 * np.sin(2.0 * math.pi * 46.0 * u_grid) * np.sin(2.0 * math.pi * 28.0 * v_grid)
             diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * np.where(upper, grain, 1.0)[:, :, None], 0.0, 1.0)
-            tongue = upper & (np.abs(u_grid - 0.50) < 0.07) & (v_grid < 0.92)
-            diff_out[tongue, :3] = np.clip(diff_out[tongue, :3] * 0.92 + 0.03, 0.0, 1.0)
-            vamp = np.exp(-((v_grid - (sole_v_max + 0.10)) / 0.012) ** 2)
-            collar = np.exp(-((v_grid - 0.90) / 0.016) ** 2) if shoe_key == "boots_ankle" else np.exp(-((v_grid - 0.78) / 0.014) ** 2)
-            seam = np.clip(vamp + collar, 0.0, 1.0)
-            seam_col = np.array([0.22, 0.18, 0.16] if shoe_key == "boots_ankle" else [0.35, 0.32, 0.28], dtype=np.float32)
-            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * (1.0 - 0.55 * seam[:, :, None]) + seam_col * (0.55 * seam[:, :, None]), 0.0, 1.0)
+            # Subtle tongue & front laces strictly along front center (u near 0.0..0.16)
+            front = np.exp(-((u_grid / 0.14) ** 2))
+            tongue = upper & (u_grid < 0.16) & (v_grid > 0.34) & (v_grid < 0.88)
+            diff_out[tongue, :3] = np.clip(diff_out[tongue, :3] * 0.93 + 0.02, 0.0, 1.0)
+            collar = np.exp(-((v_grid - 0.91) / 0.016) ** 2)
+            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * (1.0 - 0.25 * collar[:, :, None]), 0.0, 1.0)
             lace = np.zeros((size, size), dtype=np.float32)
-            for i, lv in enumerate(np.linspace(sole_v_max + 0.16, 0.84 if shoe_key == "boots_ankle" else 0.72, 5)):
-                lace += np.exp(-((v_grid - lv) / 0.008) ** 2) * np.exp(-((np.abs(u_grid - 0.50) - 0.045) / 0.012) ** 2)
-                eye = (np.abs(u_grid - (0.42 if i % 2 == 0 else 0.58)) < 0.012) & (np.abs(v_grid - lv) < 0.010)
-                diff_out[eye, :3] = np.array([0.12, 0.11, 0.10], dtype=np.float32)
+            for lv in np.linspace(0.42, 0.78, 4):
+                lace += np.exp(-((v_grid - lv) / 0.010) ** 2) * front
             lace_m = np.clip(lace, 0.0, 1.0)
-            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * (1.0 - 0.65 * lace_m[:, :, None]) + 0.08 * lace_m[:, :, None], 0.0, 1.0)
+            lace_col = np.array([0.88, 0.87, 0.85], dtype=np.float32) if float(target_rgb.mean()) > 0.45 else np.array([0.22, 0.21, 0.20], dtype=np.float32)
+            diff_out[:, :, :3] = np.clip(diff_out[:, :, :3] * (1.0 - 0.45 * lace_m[:, :, None]) + lace_col * (0.45 * lace_m[:, :, None]), 0.0, 1.0)
         diff_img = _pack_numpy_jpeg(f"MPFBFootwear_{shoe_key}", diff_out, colorspace="sRGB", quality=86)
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = diff_img
@@ -2970,12 +3014,16 @@ def _ensure_footwear_toe_clearance(shoes, human, clearance: float = 0.004) -> No
     inv = mw.inverted()
     world = [(mw @ v.co) for v in shoes.data.vertices]
     ys = [p.y for p in world]
-    if not ys:
+    zs = [p.z for p in world]
+    if not ys or not zs:
         return
+    z_foot_max = min(zs) + 0.095
     y_front = min(ys)
     y_span = max(ys) - y_front
     y_cut = y_front + 0.42 * y_span
     for v, p in zip(shoes.data.vertices, world):
+        if p.z > z_foot_max:
+            continue
         loc, _no, _idx, dist = body_bvh.find_nearest(p, 0.02)
         if loc is None:
             continue
@@ -2986,9 +3034,9 @@ def _ensure_footwear_toe_clearance(shoes, human, clearance: float = 0.004) -> No
             continue
         n.normalize()
         signed = (p - loc).dot(n)
-        target = clearance if p.y <= y_cut else 0.002
+        target = clearance if p.y <= y_cut else 0.0025
         if signed < target:
-            push = min(0.008, target - signed)
+            push = min(0.009, target - signed)
             v.co = inv @ (p + n * push)
     shoes.data.update()
 
@@ -5014,6 +5062,7 @@ def _delete_covered_body_faces(
     boundary_margin_mm: float = 12.0,
     open_boundary_pts_map: dict | None = None,
     single_sided_bvh_map: dict | None = None,
+    enclosed_footwear: bool = False,
 ):
     """Hide body polygons strictly beneath opaque garments and >= 12 mm inward from open boundaries via BVHTree."""
     from mathutils.bvhtree import BVHTree
@@ -5087,8 +5136,13 @@ def _delete_covered_body_faces(
             if gobj.name == "MPFBFootwear" and c_world.z >= foot_max_z:
                 continue
             if gobj.name == "MPFBFootwear" and c_world.z < foot_max_z:
-                _loc, _nrm, _idx, near_d = bvh.find_nearest(c_world, 0.010)
-                if _loc is not None and near_d <= 0.006:
+                if enclosed_footwear and c_world.z < z0 + 0.048 * height:
+                    _loc, _nrm, _idx, near_d = bvh.find_nearest(c_world, 0.060)
+                    if _loc is not None and near_d <= 0.055:
+                        covered = True
+                        break
+                _loc, _nrm, _idx, near_d = bvh.find_nearest(c_world, 0.012)
+                if _loc is not None and near_d <= 0.008:
                     covered = True
                     break
             if kd is not None:
@@ -5659,7 +5713,11 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     _post_pose_clear(_g_by_name.get("MPFBOuterwear"), _g_by_name.get("MPFBTop"), 0.0050, 0.035)
     _post_pose_clear(_g_by_name.get("MPFBOuterwear"), _g_by_name.get("MPFBBottom"), 0.0060, 0.035)
 
-    # Tuck covered upper boot shaft inside non-skinny pants/jeans hems so boots never poke through the hem
+    # Run toe-box clearance BEFORE upper shaft tucking so toes clear skin without inflating tucked boot shafts
+    if shoes is not None and shoe_key != "sandals_flats":
+        _ensure_footwear_toe_clearance(shoes, human, clearance=0.006)
+
+    # Radially tuck upper boot shaft strictly inside non-skinny pants/jeans hems and ensure clean outer cuff clearance
     _bot_obj = _g_by_name.get("MPFBBottom")
     _bot_arch = str(((assembled.get("slots") or {}).get("bottom") or {}).get("archetype") or "")
     if (
@@ -5670,34 +5728,78 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         and _bot_obj.data.vertices
         and shoes.data.vertices
     ):
-        from mathutils.bvhtree import BVHTree as _BootBVH
-        _deps_b = bpy.context.evaluated_depsgraph_get()
         try:
-            _bot_bvh = _BootBVH.FromObject(_bot_obj, _deps_b)
+            _hmw = human.matrix_world
+            _hzs = [(_hmw @ _hv.co).z for _hv in human.data.vertices]
+            _hz0 = min(_hzs) if _hzs else 0.0
+            _hh = max(1e-4, (max(_hzs) - _hz0) if _hzs else 1.70)
             _bmw = _bot_obj.matrix_world
             _binv = _bmw.inverted()
             _smw = shoes.matrix_world
             _sinv = _smw.inverted()
-            _z_hem_w = min((_bmw @ _v.co).z for _v in _bot_obj.data.vertices)
-            _changed_s = False
-            for _sv in shoes.data.vertices:
-                _pw = _smw @ _sv.co
-                if _pw.z < _z_hem_w - 0.015:
-                    continue
-                _pl = _binv @ _pw
-                _loc, _nrm, _idx, _dist = _bot_bvh.find_nearest(_pl, 0.08)
-                if _loc is not None and _nrm is not None and Vector(_nrm).length > 1e-6:
-                    _nw = (_bmw.to_3x3() @ Vector(_nrm)).normalized()
-                    _lw = _bmw @ _loc
-                    _signed = (_pw - _lw).dot(_nw)
-                    if _signed > -0.008:
-                        _blend = max(0.0, min(1.0, (_pw.z - (_z_hem_w - 0.015)) / 0.015))
-                        _target_pw = _lw - _nw * 0.008
-                        _new_pw = _pw.lerp(_target_pw, _blend)
-                        _sv.co = _sinv @ _new_pw
+            _bot_world = [_bmw @ _v.co for _v in _bot_obj.data.vertices]
+            _shoe_world = [_smw @ _sv.co for _sv in shoes.data.vertices]
+            _z_hem_w = min(_p.z for _p in _bot_world)
+            _z_shoe_max = max(_p.z for _p in _shoe_world)
+            _mid_x = 0.5 * (min(_p.x for _p in _shoe_world) + max(_p.x for _p in _shoe_world))
+            _shaft_start_z = max(_z_hem_w - 0.004, _hz0 + 0.056 * _hh)
+            if _z_shoe_max > _shaft_start_z + 0.015:
+                _leg_rings = {}
+                for _side in (-1, 1):
+                    _side_bot = [
+                        _p for _p in _bot_world
+                        if (_p.x >= _mid_x if _side > 0 else _p.x < _mid_x)
+                        and (_shaft_start_z <= _p.z <= _z_shoe_max + 0.03)
+                    ]
+                    if len(_side_bot) >= 12:
+                        _cx = sum(_p.x for _p in _side_bot) / len(_side_bot)
+                        _cy = sum(_p.y for _p in _side_bot) / len(_side_bot)
+                        _rs = sorted(math.hypot(_p.x - _cx, _p.y - _cy) for _p in _side_bot)
+                        _inner_r = max(0.025, _rs[int(0.15 * len(_rs))] - 0.007)
+                        _leg_rings[_side] = (_cx, _cy, _inner_r)
+                _changed_s = False
+                for _sv, _pw in zip(shoes.data.vertices, _shoe_world):
+                    if _pw.z < _shaft_start_z:
+                        continue
+                    _side = 1 if _pw.x >= _mid_x else -1
+                    _ring = _leg_rings.get(_side)
+                    if _ring is None:
+                        continue
+                    _cx, _cy, _max_r = _ring
+                    _dx = _pw.x - _cx
+                    _dy = _pw.y - _cy
+                    _r = math.hypot(_dx, _dy)
+                    if _r > _max_r > 1e-4:
+                        _blend = max(0.0, min(1.0, (_pw.z - _shaft_start_z) / 0.025))
+                        _new_r = _r + (_max_r - _r) * _blend
+                        _scale = _new_r / _r
+                        _sv.co = _sinv @ Vector((_cx + _dx * _scale, _cy + _dy * _scale, _pw.z))
                         _changed_s = True
-            if _changed_s:
-                shoes.data.update()
+                if _changed_s:
+                    shoes.data.update()
+                    _shoe_world = [_smw @ _sv.co for _sv in shoes.data.vertices]
+                # Ensure lower jeans hem radially clears the tucked boot shaft by >= 4 mm
+                _changed_b = False
+                for _bv, _bw in zip(_bot_obj.data.vertices, _bot_world):
+                    if _bw.z < _shaft_start_z - 0.005 or _bw.z > _z_shoe_max + 0.015:
+                        continue
+                    _side = 1 if _bw.x >= _mid_x else -1
+                    _ring = _leg_rings.get(_side)
+                    if _ring is None:
+                        continue
+                    _cx, _cy, _max_r = _ring
+                    _dx = _bw.x - _cx
+                    _dy = _bw.y - _cy
+                    _r = math.hypot(_dx, _dy)
+                    _req_r = _max_r + 0.005
+                    if 1e-4 < _r < _req_r:
+                        _fade = 1.0 - max(0.0, min(1.0, (_bw.z - (_z_shoe_max - 0.02)) / 0.035))
+                        _new_r = _r + (_req_r - _r) * _fade
+                        _scale = _new_r / _r
+                        _bv.co = _binv @ Vector((_cx + _dx * _scale, _cy + _dy * _scale, _bw.z))
+                        _changed_b = True
+                if _changed_b:
+                    _bot_obj.data.update()
         except Exception:
             pass
 
@@ -5711,7 +5813,6 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     margins = assembled.get("open_boundary_margins_mm") or {}
     hide_targets = [(gobj, float(margins.get(gobj.name, 12.0))) for gobj in garment_objs if gobj is not None]
     if shoes is not None and shoe_key != "sandals_flats":
-        _ensure_footwear_toe_clearance(shoes, human, clearance=0.004)
         hide_targets.append((shoes, 12.0))
     _delete_covered_body_faces(
         human,
@@ -5719,6 +5820,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         boundary_margin_mm=12.0,
         open_boundary_pts_map=open_boundary_pts_map,
         single_sided_bvh_map=single_sided_bvh_map,
+        enclosed_footwear=(shoe_key in ("boots_ankle", "sneakers_low", "loafers_dress")),
     )
 
     subdivide_skin(human)
@@ -5809,10 +5911,16 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         _add_hair_scalp_core(human, hair, hair_hex)
         assign_material(hair, _make_textured_hair_material(hair_path, hair_hex))
     if shoes is not None:
+        shoe_hex_eff = str(colors.get("footwear") or "#adb0b1")
+        if shoe_key == "boots_ankle" and clothing_mode == "tryon_catalog":
+            # Avoid rendering leather ankle boots in white/light-gray sneaker color when switching in catalog try-on
+            r_s, g_s, b_s = hex_to_rgb(shoe_hex_eff)
+            if 0.299 * r_s + 0.587 * g_s + 0.114 * b_s > 0.52:
+                shoe_hex_eff = "#2b211c"
         assign_material(
             shoes,
             _make_textured_footwear_material(
-                shoe_path, str(colors.get("footwear") or "#adb0b1"), shoe_key=shoe_key, assets_dir=assets_dir
+                shoe_path, shoe_hex_eff, shoe_key=shoe_key, assets_dir=assets_dir, shoes_obj=shoes
             ),
         )
 
