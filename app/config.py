@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-1"
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    aws_s3_presigned_ttl: int = 86400
+    aws_s3_keep_local: bool = False
 
 
 settings = Settings()

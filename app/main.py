@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.anthropometry import compute_coupled_proportions
 from app.auth import verify_internal_token
 from app.blender_runner import MAX_CONCURRENT_BLENDER_JOBS, check_blender_version, run_blender_job
 from app.config import settings
-from app.s3_client import upload_glb_to_s3
+from app.s3_client import get_presigned_glb_url, upload_glb_to_s3
 from app.schemas import AvatarGenerateResponse, BodyScanAnalyzeResponse
 from app.vision_analyzer import (
     _default_detected_outfit,
@@ -634,7 +634,10 @@ async def generate_avatar(
                 except Exception:
                     pass
 
+    size_bytes = output_path.stat().st_size
     s3_url = upload_glb_to_s3(output_path, filename)
+    if s3_url and not settings.aws_s3_keep_local:
+        output_path.unlink(missing_ok=True)
 
     return AvatarGenerateResponse(
         job_id=job_id,
@@ -643,10 +646,10 @@ async def generate_avatar(
         category=resolved_category or None,
         elapsed_sec=elapsed,
         glb_filename=filename,
-        glb_path=str(output_path),
+        glb_path=s3_url or str(output_path),
         download_url=f"/v1/avatar/download/{filename}",
         s3_url=s3_url,
-        size_bytes=output_path.stat().st_size,
+        size_bytes=size_bytes,
         mode=generation_mode,
         clothing_mode=effective_clothing_mode,
         colors_applied=colors,
@@ -659,7 +662,14 @@ async def generate_avatar(
 
 @app.get("/v1/avatar/download/{filename}", dependencies=[Depends(verify_internal_token)])
 def download_avatar(filename: str):
-    target = (settings.output_dir / filename).resolve()
-    if not target.is_file() or target.parent != settings.output_dir.resolve():
+    if Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(target, media_type="model/gltf-binary", filename=filename)
+    target = (settings.output_dir / filename).resolve()
+    if target.parent != settings.output_dir.resolve():
+        raise HTTPException(status_code=404, detail="File not found")
+    if target.is_file():
+        return FileResponse(target, media_type="model/gltf-binary", filename=filename)
+    presigned = get_presigned_glb_url(filename)
+    if presigned:
+        return RedirectResponse(url=presigned, status_code=307)
+    raise HTTPException(status_code=404, detail="File not found")

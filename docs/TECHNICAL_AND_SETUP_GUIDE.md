@@ -127,6 +127,8 @@ Copy-Item .env.example .env
 | `AWS_REGION` | `us-east-1` | AWS region for S3 client |
 | `AWS_ACCESS_KEY_ID` | `""` | Optional AWS access key ID (uses default boto3 credential chain if empty) |
 | `AWS_SECRET_ACCESS_KEY` | `""` | Optional AWS secret access key |
+| `AWS_S3_PRESIGNED_TTL` | `86400` | Presigned SigV4 S3 URL expiration in seconds (default 24h) |
+| `AWS_S3_KEEP_LOCAL` | `false` | When `false` and `AWS_S3_BUCKET` is set, deletes local `.glb` after S3 upload (`/v1/avatar/download/{filename}` redirects `307` to presigned S3 URL) |
 
 ---
 
