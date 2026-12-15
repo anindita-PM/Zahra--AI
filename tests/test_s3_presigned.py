@@ -43,7 +43,7 @@ def test_upload_glb_to_s3_returns_presigned_url(tmp_path: Path, monkeypatch):
     assert url is not None and "X-Amz-Signature=" in url
 
 
-def test_generate_s3_only_deletes_local_and_download_redirects(tmp_path: Path, monkeypatch):
+def test_generate_s3_only_deletes_local_and_download_serves_from_s3(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(settings, "output_dir", tmp_path)
     monkeypatch.setattr(settings, "aws_s3_bucket", "zahramultifitz-s3")
     monkeypatch.setattr(settings, "aws_s3_keep_local", False)
@@ -52,15 +52,16 @@ def test_generate_s3_only_deletes_local_and_download_redirects(tmp_path: Path, m
         "https://zahramultifitz-s3.s3.us-east-1.amazonaws.com/"
         "models/3d/avatars/mock.glb?X-Amz-Signature=sig123"
     )
+    payload_bytes = b"glTF" + b"\x00" * 100
 
     async def fake_run_blender(payload: dict):
         out = Path(payload["output_path"])
-        out.write_bytes(b"glTF" + b"\x00" * 100)
+        out.write_bytes(payload_bytes)
         return 0, "", ""
 
     monkeypatch.setattr("app.main.run_blender_job", fake_run_blender)
     monkeypatch.setattr("app.main.upload_glb_to_s3", lambda path, fname: fake_presigned)
-    monkeypatch.setattr("app.main.get_presigned_glb_url", lambda fname: fake_presigned)
+    monkeypatch.setattr("app.main.download_glb_from_s3", lambda fname: payload_bytes)
 
     res = client.post(
         "/v1/avatar/generate",
@@ -74,9 +75,9 @@ def test_generate_s3_only_deletes_local_and_download_redirects(tmp_path: Path, m
     assert body["size_bytes"] == 104
     assert not (tmp_path / body["glb_filename"]).exists()
 
-    dl = client.get(body["download_url"], headers=AUTH_HEADERS, follow_redirects=False)
-    assert dl.status_code == 307
-    assert dl.headers["location"] == fake_presigned
+    dl = client.get(body["download_url"], headers=AUTH_HEADERS)
+    assert dl.status_code == 200
+    assert dl.content == payload_bytes
 
 
 def test_download_rejects_traversal_and_missing(tmp_path: Path, monkeypatch):

@@ -49,3 +49,15 @@ def upload_glb_to_s3(local_path: Path, s3_filename: str) -> Optional[str]:
         ExtraArgs={"ContentType": "model/gltf-binary"},
     )
     return get_presigned_glb_url(s3_filename, client=client)
+
+
+def download_glb_from_s3(s3_filename: str, client=None) -> Optional[bytes]:
+    """Download an uploaded .glb object from S3 when local disk files are not retained."""
+    if not settings.aws_s3_bucket:
+        return None
+    s3 = client or _s3_client()
+    try:
+        obj = s3.get_object(Bucket=settings.aws_s3_bucket, Key=_s3_key(s3_filename))
+        return obj["Body"].read()
+    except Exception:
+        return None

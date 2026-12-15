@@ -8,13 +8,13 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, Response
 
 from app.anthropometry import compute_coupled_proportions
 from app.auth import verify_internal_token
 from app.blender_runner import MAX_CONCURRENT_BLENDER_JOBS, check_blender_version, run_blender_job
 from app.config import settings
-from app.s3_client import get_presigned_glb_url, upload_glb_to_s3
+from app.s3_client import download_glb_from_s3, upload_glb_to_s3
 from app.schemas import AvatarGenerateResponse, BodyScanAnalyzeResponse
 from app.vision_analyzer import (
     _default_detected_outfit,
@@ -669,7 +669,11 @@ def download_avatar(filename: str):
         raise HTTPException(status_code=404, detail="File not found")
     if target.is_file():
         return FileResponse(target, media_type="model/gltf-binary", filename=filename)
-    presigned = get_presigned_glb_url(filename)
-    if presigned:
-        return RedirectResponse(url=presigned, status_code=307)
+    glb_bytes = download_glb_from_s3(filename)
+    if glb_bytes is not None:
+        return Response(
+            content=glb_bytes,
+            media_type="model/gltf-binary",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
     raise HTTPException(status_code=404, detail="File not found")

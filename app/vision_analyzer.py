@@ -1719,8 +1719,15 @@ def _classify_hair(
         return "short_crop"
 
     # 3. Female Updos (high bun / bun / ponytail)
-    if bot_n < 0.095 and height_n < 0.075 and width_n < 0.17:
-        if has_face and crown_rise >= 0.24 * face_h:
+    tight_crown_updo = (
+        has_face
+        and hair_w <= 1.18 * face_w
+        and bot_below_chin <= -0.35 * face_h
+        and bot_n < 0.105
+        and height_n < 0.105
+    )
+    if (bot_n < 0.095 and height_n < 0.075 and width_n < 0.17) or tight_crown_updo:
+        if has_face and crown_rise >= 0.22 * face_h:
             return "high_bun_1b"
         return "bun"
     mid = int((ys.min() + ys.max()) / 2)
