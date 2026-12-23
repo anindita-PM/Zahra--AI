@@ -5,7 +5,9 @@ import json
 import os
 import subprocess
 import tempfile
+import logging
 from pathlib import Path
+from typing import Tuple
 from typing import Optional
 from app.config import settings
 
@@ -91,37 +93,175 @@ MAX_CONCURRENT_BLENDER_JOBS = resolve_max_concurrent_blender_jobs()
 _semaphore = asyncio.Semaphore(MAX_CONCURRENT_BLENDER_JOBS)
 
 
-def _run_blender_blocking(payload: dict) -> tuple[int, str, str]:
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".json", delete=False, encoding="utf-8"
-    ) as tmp:
-        json.dump(payload, tmp)
-        tmp_path = tmp.name
+def _run_blender_blocking(payload: dict) -> Tuple[int, str, str]:
+
+    tmp_path = None
+    timeout_sec = int(settings.blender_timeout_sec)
+
+    realistic_base_path = payload.get("realistic_base_path")
+
+    if realistic_base_path:
+        timeout_sec = max(timeout_sec, 300)
 
     try:
+        # -----------------------------------------------------
+        # 1. Validate payload
+        # -----------------------------------------------------
+        if not isinstance(payload, dict):
+            return 1, "", "Invalid Blender payload: expected dictionary"
+
+        # -----------------------------------------------------
+        # 2. Validate Blender executable
+        # -----------------------------------------------------
+        blender_bin = str(settings.blender_bin)
+
+        if not blender_bin:
+            return 1, "", "Blender executable is not configured"
+
+        # -----------------------------------------------------
+        # 3. Validate worker script
+        # -----------------------------------------------------
+        worker_script = Path(WORKER_SCRIPT)
+
+        if not worker_script.is_file():
+            return (
+                1,
+                "",
+                f"Blender worker script not found: {worker_script}",
+            )
+
+        # -----------------------------------------------------
+        # 4. Validate realistic base when provided
+        # -----------------------------------------------------
+        if realistic_base_path:
+
+            base_path = Path(realistic_base_path)
+
+            if not base_path.is_file():
+                return (
+                    1,
+                    "",
+                    f"Realistic base model not found: {base_path}",
+                )
+
+        # -----------------------------------------------------
+        # 5. Write payload to temporary JSON
+        # -----------------------------------------------------
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".json",
+            prefix="avatar_job_",
+            delete=False,
+            encoding="utf-8",
+        ) as tmp:
+
+            json.dump(
+                payload,
+                tmp,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+
+            tmp.flush()
+            tmp_path = tmp.name
+
+        # -----------------------------------------------------
+        # 6. Release unused Python memory
+        # -----------------------------------------------------
         gc.collect()
+
+        # -----------------------------------------------------
+        # 7. Execute Blender
+        # -----------------------------------------------------
+        command = [
+            blender_bin,
+            "--background",
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(worker_script),
+            "--",
+            "--input-json",
+            tmp_path,
+        ]
+
+        logger.info(
+            "Starting Blender avatar job. Realistic base: %s | Timeout: %s seconds",
+            bool(realistic_base_path),
+            timeout_sec,
+        )
+
         proc = subprocess.run(
-            [
-                settings.blender_bin,
-                "--background",
-                "--python-exit-code",
-                "1",
-                "--python",
-                str(WORKER_SCRIPT),
-                "--",
-                "--input-json",
-                tmp_path,
-            ],
+            command,
             capture_output=True,
             text=True,
-            timeout=settings.blender_timeout_sec,
+            timeout=timeout_sec,
+            cwd=str(worker_script.parent),
+            check=False,
         )
-        return proc.returncode, proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired:
-        return 124, "", f"Blender worker timed out after {settings.blender_timeout_sec}s"
-    finally:
-        Path(tmp_path).unlink(missing_ok=True)
 
+        stdout = proc.stdout or ""
+        stderr = proc.stderr or ""
+
+        if proc.returncode != 0:
+
+            logger.error(
+                "Blender worker failed. Return code: %s\nSTDOUT:\n%s\nSTDERR:\n%s",
+                proc.returncode,
+                stdout[-12000:],
+                stderr[-12000:],
+            )
+
+        else:
+
+            logger.info(
+                "Blender avatar job completed successfully."
+            )
+
+        return proc.returncode, stdout, stderr
+
+    except subprocess.TimeoutExpired as exc:
+
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+
+        error_message = (
+            f"Blender worker timed out after {timeout_sec} seconds"
+        )
+
+        logger.error(
+            "%s\nSTDOUT:\n%s\nSTDERR:\n%s",
+            error_message,
+            stdout[-12000:],
+            stderr[-12000:],
+        )
+
+        return 124, stdout, f"{error_message}\n{stderr}"
+
+    except (OSError, ValueError, TypeError) as exc:
+
+        logger.exception("Unable to execute Blender worker")
+
+        return 1, "", str(exc)
+
+    finally:
+
+        if tmp_path:
+
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+
+            except OSError:
+                logger.warning(
+                    "Could not remove temporary Blender payload: %s",
+                    tmp_path,
+                )
 
 async def run_blender_job(payload: dict) -> tuple[int, str, str]:
     async with _semaphore:

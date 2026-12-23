@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     blender_timeout_sec: int = 90
     enable_face_parsing: bool = False
     enable_3ddfa: bool = False
+    # Uses the locally supplied, high-detail GLBs as the delivered avatar. The
+    # MPFB reconstruction path remains available as a fallback when disabled.
+    use_realistic_base_mode: bool = False
 
     templates_dir: Path = Path(
         r"c:\laragon\www\MultiFitz_Zahra_backend\public\storage\avatars\3d\templates"
@@ -28,6 +31,13 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_s3_presigned_ttl: int = 86400
     aws_s3_keep_local: bool = False
+
+    # Optional photorealistic presentation render. This is deliberately
+    # disabled unless the request explicitly asks for it.
+    openai_api_key: str = ""
+    openai_showcase_model: str = "gpt-image-2.5-sunburst"
+    openai_showcase_quality: str = "high"
+    openai_showcase_timeout_sec: int = 150
 
 
 settings = Settings()

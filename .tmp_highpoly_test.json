@@ -1,0 +1,13 @@
+{
+  "output_path": "C:\\laragon\\www\\Multifitz\\Zahra--AI\\outputs\\highpoly_dynamic_test.glb",
+  "realistic_base_path": "C:\\laragon\\www\\Multifitz\\Zahra--AI\\assets\\human_bases\\female_highpoly_rigged.glb",
+  "measurements": {"height_cm": 170, "waist_cm": 74.2, "hip_cm": 97.7, "chest_cm": 89.9, "thigh_cm": 57.1, "inseam_cm": 76.6},
+  "body_morphs": {},
+  "face_morphs": {},
+  "colors": {"top": "#3d3c41", "bottom": "#c62828"},
+  "selected_assets": {},
+  "detected_outfit": {"top_archetype": "tshirt_crew", "bottom_archetype": "jeans_straight", "sleeve_length": "short", "patterns": {"top": "solid", "bottom": "denim_twill"}},
+  "fit_options": {"cut": "straight", "rise": "mid_rise", "length": "full_length", "preferred_look": "perfect_fit", "wear_style": "casual"},
+  "product_fit": {},
+  "garment_source": "procedural"
+}

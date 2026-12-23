@@ -1,5 +1,3 @@
-"""Sequential 10-user (M1..M5, F1..F5) live Laravel 12 + CPU Python 3D Worker E2E runner.
-
 Implements Step 46 & Step 48:
   1. Verifies Laravel 12 API (`http://127.0.0.1:8000`) and CPU Python worker (`http://127.0.0.1:8090`).
   2. Provisions an isolated `<id>@qa-diverse10.test` user & Sanctum Bearer token per persona.

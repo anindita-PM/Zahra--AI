@@ -129,6 +129,10 @@ Copy-Item .env.example .env
 | `AWS_SECRET_ACCESS_KEY` | `""` | Optional AWS secret access key |
 | `AWS_S3_PRESIGNED_TTL` | `86400` | Presigned SigV4 S3 URL expiration in seconds (default 24h) |
 | `AWS_S3_KEEP_LOCAL` | `false` | When `false` and `AWS_S3_BUCKET` is set, deletes local `.glb` after S3 upload (`/v1/avatar/download/{filename}` redirects `307` to presigned S3 URL) |
+| `OPENAI_API_KEY` | `""` | Enables the opt-in OpenAI studio showcase image; source photos are not sent unless `showcase_mode=openai` is requested |
+| `OPENAI_SHOWCASE_MODEL` | `gpt-image-2.5-sunburst` | OpenAI image edit model used for the studio presentation image |
+| `OPENAI_SHOWCASE_QUALITY` | `high` | Render-quality setting for the optional presentation image |
+| `OPENAI_SHOWCASE_TIMEOUT_SEC` | `150` | Timeout for the optional image-generation request |
 
 ---
 
@@ -299,14 +303,20 @@ Unauthenticated health check returning Blender availability and worker capacity:
   - **Body & Identity:** `gender` (`"female"`), `height_cm` (`170.0`), `waist_cm`, `hip_cm`, `chest_cm`, `thigh_cm`, `inseam_cm`, `weight_kg`, `age`, `body_shape`, `skin_tone_hex`
   - **Fit & Style:** `cut` (`"straight"`), `preferred_fit`, `rise` (`"mid_rise"`), `preferred_rise`, `length` (`"full_length"`), `preferred_length`, `wear_style` (`"casual"`), `preferred_look` (`"perfect_fit"`), `stretch_preference`, `clothing_mode` (`"auto" | "preserve_user" | "tryon_catalog"`)
   - **Product / Catalog Garment:** `product_color`, `wash_type`, `product_waist_cm`, `product_hip_cm`, `product_inseam_cm`, `product_length_cm`, `fabric_stretch_percentage`, `size_label`, `category`, `garment_category`, `category_id`, `category_name`
-  - **Uploads:** `photo`, `side_photo`, `garment_photo`
+  - **Uploads:** `photo`, `side_photo`, `back_photo`, `garment_photo`. Use front + side for the GLB's body-depth fitting; provide the back photo as an additional reference for the optional showcase image.
+  - **Presentation:** `showcase_mode` (`"none"` by default, or `"openai"`). OpenAI is called only when this is explicitly set and `OPENAI_API_KEY` is configured. The returned image is a labelled generative studio preview, never a measurement-grade scan.
 - **Response (`AvatarGenerateResponse`):**
-  `status`, `job_id`, `gender`, `cut`, `category`, `elapsed_sec`, `glb_filename`, `glb_path`, `download_url`, `s3_url`, `size_bytes`, `mode`, `clothing_mode`, `colors_applied`, `measurements_applied`, `fit_metrics`, `detected_outfit`, `anthropometry_report`.
+  `status`, `job_id`, `gender`, `cut`, `category`, `elapsed_sec`, `glb_filename`, `glb_path`, `download_url`, `s3_url`, `size_bytes`, `mode`, `clothing_mode`, `colors_applied`, `measurements_applied`, `fit_metrics`, `detected_outfit`, `anthropometry_report`, `showcase`.
 
 ### `GET /v1/avatar/download/{filename}`
 
 - **Auth:** `X-Internal-Token`
 - Serves the generated `.glb` binary from `OUTPUT_DIR` (`media_type="model/gltf-binary"`) with path-traversal protection (`target.parent == settings.output_dir.resolve()`). Returns `404` if not found.
+
+### `GET /v1/avatar/showcase/{filename}`
+
+- **Auth:** `X-Internal-Token`
+- Serves an optional OpenAI-generated JPEG studio preview returned by `showcase.download_url`. It is labelled as generative and must not be used as a body-measurement source.
 
 ---
 

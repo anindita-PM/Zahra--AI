@@ -182,8 +182,20 @@ def _find_mpfb_textures_dir() -> Path | None:
     return ext if ext.is_dir() else None
 
 
-def pack_numpy_jpeg(name: str, arr: np.ndarray, colorspace: str = "sRGB", quality: int = 86):
-    """Save a (H, W, 3|4) float32 array as JPEG (Q=84-88) and pack it so glTF AUTO exports image/jpeg."""
+def pack_numpy_image(
+    name: str,
+    arr: np.ndarray,
+    colorspace: str = "sRGB",
+    quality: int = 92,
+    *,
+    file_format: str = "JPEG",
+):
+    """Pack a float image for glTF without throwing away material detail.
+
+    Color maps are compact JPEGs, while data maps (normal/ORM) should be PNGs.
+    JPEG ringing in a normal or ambient-occlusion map is especially visible as
+    shimmering skin when the viewer rotates a close-up avatar.
+    """
     h, w = arr.shape[:2]
     rgba = np.ones((h, w, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(arr[:, :, :3], 0.0, 1.0)
@@ -200,13 +212,16 @@ def pack_numpy_jpeg(name: str, arr: np.ndarray, colorspace: str = "sRGB", qualit
     except Exception:
         prev_q = None
     try:
+        fmt = str(file_format or "JPEG").upper()
+        if fmt not in {"JPEG", "PNG"}:
+            raise ValueError(f"Unsupported packed image format: {fmt}")
         with tempfile.TemporaryDirectory() as tmp_dir:
-            jpg_path = Path(tmp_dir) / f"{name}.jpg"
-            tmp_img.filepath_raw = str(jpg_path)
-            tmp_img.file_format = "JPEG"
+            image_path = Path(tmp_dir) / f"{name}.{ 'png' if fmt == 'PNG' else 'jpg' }"
+            tmp_img.filepath_raw = str(image_path)
+            tmp_img.file_format = fmt
             tmp_img.save()
             bpy.data.images.remove(tmp_img)
-            packed = bpy.data.images.load(str(jpg_path))
+            packed = bpy.data.images.load(str(image_path))
             packed.name = name
             try:
                 packed.colorspace_settings.name = colorspace
@@ -220,6 +235,11 @@ def pack_numpy_jpeg(name: str, arr: np.ndarray, colorspace: str = "sRGB", qualit
                 bpy.context.scene.render.image_settings.quality = prev_q
             except Exception:
                 pass
+
+
+def pack_numpy_jpeg(name: str, arr: np.ndarray, colorspace: str = "sRGB", quality: int = 92):
+    """Backward-compatible JPEG helper for colour textures."""
+    return pack_numpy_image(name, arr, colorspace=colorspace, quality=quality, file_format="JPEG")
 
 
 def _load_image_array(path: Path, width: int, height: int) -> np.ndarray | None:
@@ -799,6 +819,107 @@ def capture_mesh_face_landmarks(obj) -> dict[str, tuple[float, float]]:
             0.5 * (out["lip_top"][1] + out["lip_bot"][1]),
         )
     return out
+
+
+def add_face_identity_decal(
+    obj,
+    face_path: str | None,
+    face_landmarks: dict | None,
+    mesh_landmarks: dict[str, tuple[float, float]] | None,
+) -> bool:
+    """Add a landmark-aligned portrait layer when UV-atlas projection is weak.
+
+    MPFB's skin atlas is coherent for a full body but can underweight a portrait
+    near the centre of the face. This layer uses the same eye/chin anchors as
+    the atlas projection and preserves visible identity detail without changing
+    base mesh topology.
+    """
+    path = Path(face_path) if face_path else None
+    m = dict(mesh_landmarks or {})
+    p = face_landmarks if isinstance(face_landmarks, dict) else {}
+    needed = ("eye_l", "eye_r", "chin")
+    if path is None or not path.is_file() or any(k not in m or k not in p for k in needed):
+        return False
+    try:
+        photo = bpy.data.images.load(str(path), check_existing=False)
+        src = np.array(
+            [[m["eye_l"][0], m["eye_l"][1], 1.0], [m["eye_r"][0], m["eye_r"][1], 1.0], [m["chin"][0], m["chin"][1], 1.0]],
+            dtype=np.float64,
+        )
+        dst = np.array(
+            [[float(p["eye_l"][0]), float(p["eye_l"][1])], [float(p["eye_r"][0]), float(p["eye_r"][1])], [float(p["chin"][0]), float(p["chin"][1])]],
+            dtype=np.float64,
+        )
+        if abs(np.linalg.det(src)) < 1e-8:
+            bpy.data.images.remove(photo)
+            return False
+        affine = np.linalg.solve(src, dst)
+    except Exception:
+        try:
+            bpy.data.images.remove(photo)
+        except Exception:
+            pass
+        return False
+
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    eye_l, eye_r, chin = m["eye_l"], m["eye_r"], m["chin"]
+    eye_dist = max(0.035, abs(eye_r[0] - eye_l[0]))
+    face_h = max(0.055, abs(0.5 * (eye_l[1] + eye_r[1]) - chin[1]))
+    cx = 0.5 * (eye_l[0] + eye_r[0])
+    z_lo = chin[1] - 0.12 * face_h
+    z_hi = 0.5 * (eye_l[1] + eye_r[1]) + 1.05 * face_h
+    x_lim = 1.42 * eye_dist
+    selected = []
+    for tri in mesh.loop_triangles:
+        if tri.normal.y > -0.08:
+            continue
+        vs = [mesh.vertices[index] for index in tri.vertices]
+        if all(z_lo <= v.co.z <= z_hi and abs(v.co.x - cx) <= x_lim for v in vs):
+            selected.append((tri, vs))
+    if len(selected) < 12:
+        bpy.data.images.remove(photo)
+        return False
+
+    old_to_new = {}
+    positions = []
+    uvs = []
+    faces = []
+    for tri, vs in selected:
+        face = []
+        for index, vert in zip(tri.vertices, vs):
+            out_i = old_to_new.get(index)
+            if out_i is None:
+                out_i = len(positions)
+                old_to_new[index] = out_i
+                co = vert.co - vert.normal * 0.00065
+                positions.append((float(co.x), float(co.y), float(co.z)))
+                uv = np.array([float(vert.co.x), float(vert.co.z), 1.0]) @ affine
+                uvs.append((float(np.clip(uv[0], 0.0, 1.0)), float(np.clip(uv[1], 0.0, 1.0))))
+            face.append(out_i)
+        faces.append(tuple(face))
+
+    decal_mesh = bpy.data.meshes.new("MPFBFaceIdentityProjection")
+    decal_mesh.from_pydata(positions, [], faces)
+    decal_mesh.update()
+    uv_layer = decal_mesh.uv_layers.new(name="UVMap")
+    for poly in decal_mesh.polygons:
+        for loop_index in poly.loop_indices:
+            uv_layer.data[loop_index].uv = uvs[decal_mesh.loops[loop_index].vertex_index]
+    decal = bpy.data.objects.new("MPFBFaceIdentityProjection", decal_mesh)
+    bpy.context.scene.collection.objects.link(decal)
+
+    mat = bpy.data.materials.new("MPFBFaceIdentityMaterial")
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    bsdf = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Roughness"].default_value = 0.49
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = photo
+    links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    decal_mesh.materials.append(mat)
+    return True
 
 
 def _augment_photo_landmarks(photo_pts: dict[str, tuple[float, float]]) -> dict[str, tuple[float, float]]:
@@ -1564,6 +1685,7 @@ def paint_face_2k(
         )
     )
     face_crop = None
+    projection_coverage = 0.0
     fw = fh = 0
     parse_mask_crop = None
     hair_mask_crop = None
@@ -1977,6 +2099,7 @@ def paint_face_2k(
                 if np.any(brow_keep > 0.25):
                     alpha_roi = np.maximum(alpha_roi, np.clip(alpha_raw, 0.0, 1.0) * brow_keep)
                 blended_roi = _laplacian_blend(base_roi, overlay_roi, alpha_roi, levels=4)
+                projection_coverage = float(np.mean(alpha_roi[valid_map])) if np.any(valid_map) else 0.0
                 # Step 23: Reinject high-frequency dermal detail after Laplacian blending
                 blended_roi = np.clip(blended_roi + 0.20 * alpha_roi[:, :, None] * high_roi, 0.0, 1.0)
 
@@ -2071,9 +2194,11 @@ def paint_face_2k(
     # Step 21: Soft feathered scalp-shadow + baby-hair hairline transition along forehead/temples/nape
     _paint_scalp_hairline_transition(obj, arr, orm_1k, hair_rgb, target_skin_rgb)
 
-    diff_img = pack_numpy_jpeg("MPFBSkinColor", arr, colorspace="sRGB", quality=86)
-    norm_img = pack_numpy_jpeg("MPFBSkinNormal", norm_1k, colorspace="Non-Color", quality=86)
-    orm_img = pack_numpy_jpeg("MPFBSkinORM", orm_1k, colorspace="Non-Color", quality=86)
+    # Keep the albedo compact, but never JPEG-compress vector/data maps. The old
+    # Q86 maps softened pores and produced block artefacts in close-up lighting.
+    diff_img = pack_numpy_image("MPFBSkinColor", arr, colorspace="sRGB", quality=93, file_format="JPEG")
+    norm_img = pack_numpy_image("MPFBSkinNormal", norm_1k, colorspace="Non-Color", file_format="PNG")
+    orm_img = pack_numpy_image("MPFBSkinORM", orm_1k, colorspace="Non-Color", file_format="PNG")
 
     nt = mat.node_tree
     bsdf = next(node for node in nt.nodes if node.type == "BSDF_PRINCIPLED")
@@ -2122,6 +2247,7 @@ def paint_face_2k(
         "cavity_ao_sec": round(float(cavity_ao_sec), 4),
         "brows_occluded": bool(brows_occluded),
         "brow_contrast": round(float(brow_contrast), 4),
+        "projection_coverage": round(float(projection_coverage), 4),
     }
 
 

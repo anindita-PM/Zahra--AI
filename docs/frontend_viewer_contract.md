@@ -4,6 +4,14 @@
 
 ---
 
+## Fidelity and scan-fit data
+
+The avatar contains a 2K colour atlas and lossless normal plus occlusion/roughness/metallic maps. Keep normal maps and mesh tangents when post-processing the GLB; stripping them makes close-up facial detail appear flat.
+
+`anthropometry_report.mesh_fit` in the generation response compares requested dimensions with the final mesh (`final_measurement_delta_cm`). Use this as a fit-validation aid and surface any `input_limitations` (for example photo occlusion); a front photo alone cannot be presented as a perfect full-body scan.
+
+---
+
 ## 1. Authoritative Viewer Calibration Parameters
 
 | Parameter | Locked Value / Range | Rationale |
@@ -16,7 +24,7 @@
 | **Camera Distance** | `2.6 m` (full body) / `1.4 m` (denim waist-to-ankle try-on) / `0.75 m` (face closeup) | Fits `1.52–1.94 m` avatars inside viewport with comfortable top/bottom margin. |
 | **Floor Grounding & Contact Shadow** | `<ContactShadows position={[0, 0, 0]} opacity={0.42} scale={2.4} blur={2.2} far={1.2} />` | Worker grounds lowest footwear sole vertex strictly to `y = 0.000` (glTF Y-up). |
 | **Embedded Lights Handling** | Keep `KHR_lights_punctual` lights enabled (`intensity` multiplier `1.0`) when no external directional rig is mounted; otherwise use HDRI (`0.9`) + subtle rim (`intensity: 0.65`) to avoid double-lighting. | Prevents over-exposure when combining HDRI IBL with embedded Blender lights. |
-| **Alpha & Material Compliance** | `extensionsRequired: None`; opaque skin/garments use JPEG-packed textures; `MPFBHair` uses `alphaMode: "MASK"` + opaque inner scalp core; `MPFBEyelashes` uses `alphaMode: "BLEND"`. | Eliminates WebGL transparent depth-sorting glitches on 360° rotation. |
+| **Alpha & Material Compliance** | `extensionsRequired: None`; opaque colour textures use JPEG while skin normal/ORM maps use lossless PNG; `MPFBHair` uses `alphaMode: "MASK"` + opaque inner scalp core; `MPFBEyelashes` uses `alphaMode: "BLEND"`. | Preserves close-up PBR detail and eliminates WebGL transparent depth-sorting glitches on 360° rotation. |
 
 ---
 

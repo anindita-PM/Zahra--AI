@@ -218,7 +218,9 @@ def _empty_masks(shape: tuple[int, int]) -> Dict[str, np.ndarray]:
 
 def _neutral_assets(gender: str) -> Dict[str, str]:
     return {
-        "hair_id": "short_crop" if gender == "male" else "shoulder_straight",
+        # Only used when hairstyle detection is inconclusive; keep it aligned
+        # with the higher-fidelity fallback used by avatar generation.
+        "hair_id": "short_crop" if gender == "male" else "layered_shoulder_waves_2c",
         "top_id": "tshirt_fitted",
         "bottom_cut": "straight",
         "footwear_id": "sneakers",
@@ -2994,6 +2996,43 @@ def _trusted(masks: Dict[str, np.ndarray], y0: int, y1: int) -> bool:
     return aspect >= 1.15
 
 
+def _is_minimally_clothed_reference(img: np.ndarray, masks: Dict[str, np.ndarray], y0: int, y1: int) -> bool:
+    """Identify body-scan reference photos without mistaking exposed skin for a loose shirt.
+
+    Segmentation networks trained on street clothing frequently label a bare torso
+    or sportswear as a tunic/hoodie. That creates a very visible puffy garment and
+    also subtracts centimetres from the measured silhouette. Restrict the test to
+    the central chest-to-waist region so exposed arms do not trigger it.
+    """
+    person = masks.get("person")
+    if person is None or y1 - y0 < 40:
+        return False
+    h, w = person.shape[:2]
+    r0 = max(0, int(y0 + 0.18 * (y1 - y0)))
+    r1 = min(h, int(y0 + 0.53 * (y1 - y0)))
+    if r1 <= r0 + 8:
+        return False
+    center = np.zeros_like(person, dtype=bool)
+    for row in range(r0, r1):
+        xs = np.flatnonzero(person[row] > 0)
+        if xs.size < 12:
+            continue
+        lo = int(xs[0] + 0.22 * (xs[-1] - xs[0]))
+        hi = int(xs[0] + 0.78 * (xs[-1] - xs[0]))
+        center[row, max(0, lo) : min(w, hi + 1)] = True
+    denom = center & (person > 0)
+    if int(denom.sum()) < 160:
+        return False
+    ycrcb = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)
+    skin = (
+        (ycrcb[:, :, 1] >= 133)
+        & (ycrcb[:, :, 1] <= 178)
+        & (ycrcb[:, :, 2] >= 77)
+        & (ycrcb[:, :, 2] <= 135)
+    )
+    return float((skin & denom).sum()) / float(denom.sum()) >= 0.52
+
+
 def _fitzpatrick_type(skin_hex: str) -> int:
     """Map delit skin CIE LAB L* (0..100) to Fitzpatrick phototype I..VI (1..6)."""
     try:
@@ -3793,6 +3832,7 @@ def _analyze_decoded(
     meas: Dict[str, float],
     supplied_keys: Optional[set[str]] = None,
     *,
+    back: Optional[np.ndarray] = None,
     weight_kg: Optional[float] = None,
     age: Optional[int] = None,
     body_shape: Optional[str] = None,
@@ -3817,6 +3857,20 @@ def _analyze_decoded(
         except Exception:
             side_widths = None
             side_masks = None
+
+    # A back photograph is not interchangeable with a side photograph for body
+    # depth, but it is the only trustworthy source for back garment/hair detail.
+    # Keep it in its own analysis branch so a bad back image cannot corrupt the
+    # front/side anthropometry fit.
+    back_masks = None
+    back_ok = False
+    if back is not None and _usable(back):
+        try:
+            back_masks, _back_widths, _by0, _by1, back_ok = _measure_image(back)
+            if not back_ok:
+                back_masks = None
+        except Exception:
+            back_masks = None
 
     face_profile, side_profile = _side_profile_metrics(side_masks, side_widths, raw_widths)
     box = _face_box(small, masks, y0, y1) if trusted or int((masks.get("face", np.zeros((1, 1))) > 0).sum()) >= 80 else None
@@ -3883,8 +3937,21 @@ def _analyze_decoded(
         kpts_raw=kpts_raw,
         parsed_meta=parsed_meta,
     )
-    declothing_offsets, fusion_weight = _compute_declothing_offsets(detected_outfit, masks=masks)
+    minimally_clothed = _is_minimally_clothed_reference(small, masks, y0, y1)
+    if minimally_clothed:
+        # A body-scan reference is for fitting anatomy, not for copying its
+        # underwear as an oversized garment. Render a clean, fitted baseline
+        # outfit unless the client explicitly selects a catalog look.
+        detected_outfit = _default_detected_outfit()
+        detected_outfit["footwear_archetype"] = "sneakers_low"
+        detected_outfit["garment_looseness"] = "fitted"
+        detected_outfit["reference_body_scan"] = True
+        declothing_offsets = {"chest": 0.0, "waist": 0.0, "hip": 0.0, "thigh": 0.0}
+        fusion_weight = 0.42
+    else:
+        declothing_offsets, fusion_weight = _compute_declothing_offsets(detected_outfit, masks=masks)
     detected_outfit["declothing_offset_applied_cm"] = declothing_offsets
+    pose_quality["minimal_clothing_reference"] = minimally_clothed
     if detected_outfit.get("has_bag"):
         pose_quality["occlusion_flags"].append("bag_occluded")
 
@@ -3967,8 +4034,41 @@ def _analyze_decoded(
         if side is not None and side_ok and side_masks is not None and not non_pants_bottom
         else None
     )
+    back_top_crop_png = (
+        _garment_crop_png(back, back_masks.get("upper_clothes"), colors["top"], is_pants=False)
+        if back is not None and back_ok and back_masks is not None
+        else None
+    )
+    back_bottom_crop_png = (
+        _garment_crop_png(back, back_masks.get("lower_clothes"), colors["bottom"], is_pants=True)
+        if back is not None and back_ok and back_masks is not None and not non_pants_bottom
+        else None
+    )
+    pose_quality["source_views"] = {
+        "front": True,
+        "side": bool(side_ok),
+        "back": bool(back_ok),
+    }
     face_asymmetry = _face_asymmetry_metrics(raw_pts, head_pose=tddfa_info)
     face_profile["asymmetry"] = face_asymmetry
+    face_landmarks = _face_crop_landmarks(original.shape, box, scale, named, raw_pts=raw_pts)
+    rich_landmarks = (face_landmarks or {}).get("pts") if isinstance(face_landmarks, dict) else None
+    landmark_count = len(rich_landmarks) if isinstance(rich_landmarks, dict) else 0
+    parsing = parsed_meta if isinstance(parsed_meta, dict) else {}
+    face_score = 0.0
+    if face_crop_png and face_landmarks:
+        face_score = 0.45 + min(0.35, landmark_count / 140.0)
+        face_score -= min(0.22, float(parsing.get("hair_occlusion_frac") or 0.0) * 0.8)
+        if parsing.get("is_sunglasses"):
+            face_score -= 0.18
+        if parsing.get("brows_occluded"):
+            face_score -= 0.08
+    pose_quality["face_reference_quality"] = {
+        "score": round(float(_clamp(face_score, 0.0, 1.0)), 3),
+        "landmark_count": landmark_count,
+        "usable": bool(face_score >= 0.42),
+        "reason": "ok" if face_score >= 0.42 else "missing_or_occluded_face_reference",
+    }
     return {
         "body_morphs": _body_morphs(fused, gender, widths, depth, coupled=coupled),
         "face_morphs": _face_morphs(named, raw_pts=raw_pts, head_pose=tddfa_info, parsed_meta=parsed_meta),
@@ -3987,13 +4087,15 @@ def _analyze_decoded(
         "face_parse_mask_png": face_parse_mask_png,
         "face_hair_mask_png": face_hair_mask_png,
         "face_parsing": parsed_meta,
-        "face_landmarks": _face_crop_landmarks(original.shape, box, scale, named, raw_pts=raw_pts),
+        "face_landmarks": face_landmarks,
         "brow_metrics": brow_metrics,
         "facial_hair": facial_hair,
         "top_crop_png": top_crop_png,
         "bottom_crop_png": bottom_crop_png,
         "side_top_crop_png": side_top_crop_png,
         "side_bottom_crop_png": side_bottom_crop_png,
+        "back_top_crop_png": back_top_crop_png,
+        "back_bottom_crop_png": back_bottom_crop_png,
     }
 
 
@@ -4003,53 +4105,256 @@ def analyze_user_photo(
     gender: str,
     measurements: Dict[str, float],
     *,
+    back_photo_bytes: Optional[bytes] = None,
+    face_photo_bytes: Optional[bytes] = None,
     weight_kg: Optional[float] = None,
     age: Optional[int] = None,
     body_shape: Optional[str] = None,
+    body_reference=None,
+    face_reference=None,
 ) -> Dict[str, Any]:
+
     gender_key = "female"
     meas: Optional[Dict[str, float]] = None
     supplied = False
     eff_weight = weight_kg
+
+    # ---------------------------------------------------------
+    # 1. Resolve weight
+    # ---------------------------------------------------------
     if eff_weight is None and isinstance(measurements, dict):
         try:
             w_raw = measurements.get("weight_kg")
+
             if w_raw not in (None, ""):
                 eff_weight = float(w_raw)
+
         except (TypeError, ValueError):
             eff_weight = None
+
     try:
+        # -----------------------------------------------------
+        # 2. Normalize input data
+        # -----------------------------------------------------
         gender_key = _gender_key(gender)
+
         supplied = _caller_supplied(measurements)
+
         supplied_keys = (
-            {k for k in MEAS_KEYS if isinstance(measurements, dict) and measurements.get(k) not in (None, "")}
+            {
+                key
+                for key in MEAS_KEYS
+                if isinstance(measurements, dict)
+                and measurements.get(key) not in (None, "")
+            }
             if supplied
             else set()
         )
+
         meas = _coerce_measurements(measurements, gender_key)
-        front = _decode(photo_bytes)
+
+        # -----------------------------------------------------
+        # 3. Decode body reference images
+        # -----------------------------------------------------
+        front = _decode(photo_bytes) if photo_bytes else None
+
+        side = (
+            _decode(side_photo_bytes)
+            if side_photo_bytes
+            else None
+        )
+
+        back = (
+            _decode(back_photo_bytes)
+            if back_photo_bytes
+            else None
+        )
+
+        # Remove invalid images
         if not _usable(front):
-            return _neutral_analysis(gender_key, meas, supplied, weight_kg=eff_weight, age=age, body_shape=body_shape)
-        side = _decode(side_photo_bytes) if side_photo_bytes else None
+            front = None
+
         if not _usable(side):
             side = None
-        assert front is not None
-        return _analyze_decoded(
-            front,
-            side,
+
+        if not _usable(back):
+            back = None
+
+        # Keep decoded body reference available for downstream use
+        body_reference = front
+
+        # -----------------------------------------------------
+        # 4. Decode dedicated face reference
+        # -----------------------------------------------------
+        portrait = (
+            _decode(face_photo_bytes)
+            if face_photo_bytes
+            else None
+        )
+
+        if not _usable(portrait):
+            portrait = None
+
+        face_reference = portrait
+
+        # -----------------------------------------------------
+        # 5. Analyze body reference
+        # -----------------------------------------------------
+        if front is not None:
+
+            result = _analyze_decoded(
+                front,
+                side,
+                gender_key,
+                meas,
+                supplied_keys=supplied_keys,
+                back=back,
+                weight_kg=eff_weight,
+                age=age,
+                body_shape=body_shape,
+            )
+
+        else:
+            # No valid body photo.
+            # Preserve supplied measurements and generate
+            # neutral body analysis instead of failing.
+            result = _neutral_analysis(
+                gender_key,
+                meas,
+                supplied,
+                weight_kg=eff_weight,
+                age=age,
+                body_shape=body_shape,
+            )
+
+            result.setdefault("pose_quality", {})
+            result["pose_quality"]["body_reference"] = "unavailable"
+
+        # -----------------------------------------------------
+        # 6. Analyze dedicated face reference
+        # -----------------------------------------------------
+        if face_reference is not None:
+
+            try:
+                portrait_result = _analyze_decoded(
+                    face_reference,
+                    None,
+                    gender_key,
+                    meas,
+                    supplied_keys=supplied_keys,
+                    weight_kg=eff_weight,
+                    age=age,
+                    body_shape=body_shape,
+                )
+
+                # Only copy face-related information.
+                # Do not overwrite body measurements or body morphs.
+                face_keys = (
+                    "face_morphs",
+                    "face_asymmetry",
+                    "face_profile",
+                    "face_crop_png",
+                    "face_parse_mask_png",
+                    "face_hair_mask_png",
+                    "face_parsing",
+                    "face_landmarks",
+                    "brow_metrics",
+                    "facial_hair",
+                )
+
+                if portrait_result.get("face_crop_png"):
+
+                    for key in face_keys:
+                        value = portrait_result.get(key)
+
+                        if value is not None:
+                            result[key] = value
+
+                    # Use portrait colors for face-specific appearance.
+                    portrait_colors = portrait_result.get("colors") or {}
+
+                    result.setdefault("colors", {})
+
+                    for color_key in ("skin", "hair", "eye"):
+
+                        value = portrait_colors.get(color_key)
+
+                        if (
+                            isinstance(value, str)
+                            and value.startswith("#")
+                        ):
+                            result["colors"][color_key] = value
+
+                    result.setdefault("pose_quality", {})
+
+                    result["pose_quality"]["face_reference"] = (
+                        "dedicated_portrait"
+                    )
+
+                else:
+                    result.setdefault("pose_quality", {})
+
+                    result["pose_quality"]["face_reference"] = (
+                        "portrait_face_not_detected"
+                    )
+
+            except Exception:
+                # Face analysis failure should not destroy
+                # the successfully analyzed body result.
+                logger.exception(
+                    "Dedicated face photo analysis failed"
+                )
+
+                result.setdefault("pose_quality", {})
+
+                result["pose_quality"]["face_reference"] = (
+                    "analysis_failed"
+                )
+
+        else:
+            result.setdefault("pose_quality", {})
+
+            result["pose_quality"]["face_reference"] = (
+                "not_provided"
+            )
+
+        # -----------------------------------------------------
+        # 7. Record body reference status
+        # -----------------------------------------------------
+        if body_reference is not None:
+            result.setdefault("pose_quality", {})
+
+            result["pose_quality"]["body_reference"] = (
+                "front_photo"
+            )
+
+        # -----------------------------------------------------
+        # 8. Return final analysis
+        # -----------------------------------------------------
+        return result
+
+    except Exception:
+
+        logger.exception(
+            "Avatar body and face photo analysis failed"
+        )
+
+        if meas is None:
+            meas = _coerce_measurements(
+                measurements
+                if isinstance(measurements, dict)
+                else None,
+                gender_key,
+            )
+
+        return _neutral_analysis(
             gender_key,
             meas,
-            supplied_keys=supplied_keys,
+            supplied,
             weight_kg=eff_weight,
             age=age,
             body_shape=body_shape,
         )
-    except Exception:
-        if meas is None:
-            meas = _coerce_measurements(measurements if isinstance(measurements, dict) else None, gender_key)
-        return _neutral_analysis(gender_key, meas, supplied, weight_kg=eff_weight, age=age, body_shape=body_shape)
-
-
 def estimate_measurements_from_scan(
     front_bytes: Optional[bytes],
     side_bytes: Optional[bytes],
@@ -4155,7 +4460,7 @@ def estimate_measurements_from_scan(
 
 if __name__ == "__main__":
     female = analyze_user_photo(b"bad-photo", None, "female", {})
-    assert female["selected_assets"]["hair_id"] == "shoulder_straight"
+    assert female["selected_assets"]["hair_id"] == "layered_shoulder_waves_2c"
     assert female["selected_assets"]["top_id"] == "tshirt_fitted"
     assert female["selected_assets"]["footwear_id"] == "sneakers"
     assert female["face_crop_png"] is None

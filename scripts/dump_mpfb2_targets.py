@@ -1,4 +1,3 @@
-"""Read-only discovery script: enumerate every MPFB2 .target.gz across all 24 categories.
 
 Run inside headless Blender 5.3.0:
     blender --background --python-exit-code 1 --python scripts/dump_mpfb2_targets.py

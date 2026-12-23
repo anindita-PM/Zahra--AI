@@ -44,3 +44,4 @@ class AvatarGenerateResponse(BaseModel):
     fit_metrics: Optional[Dict[str, Any]] = None
     detected_outfit: Optional[Dict[str, Any]] = None
     anthropometry_report: Optional[Dict[str, Any]] = None
+    showcase: Optional[Dict[str, Any]] = None

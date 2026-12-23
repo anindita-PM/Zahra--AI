@@ -1,3 +1,4 @@
+import asyncio
 import gc
 import json
 import shutil
@@ -9,13 +10,19 @@ from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.anthropometry import compute_coupled_proportions
 from app.auth import verify_internal_token
-from app.blender_runner import MAX_CONCURRENT_BLENDER_JOBS, check_blender_version, run_blender_job
+from app.blender_runner import (
+    MAX_CONCURRENT_BLENDER_JOBS,
+    check_blender_version,
+    run_blender_job,
+)
 from app.config import settings
 from app.s3_client import download_glb_from_s3, upload_glb_to_s3
 from app.schemas import AvatarGenerateResponse, BodyScanAnalyzeResponse
+from app.showcase_generator import ShowcaseGenerationError, generate_showcase_image
 from app.vision_analyzer import (
     _default_detected_outfit,
     analyze_user_photo,
@@ -24,6 +31,18 @@ from app.vision_analyzer import (
 )
 
 app = FastAPI(title="MultiFitz 3D Avatar Worker", version="2.0.0")
+
+# The worker is commonly opened from Swagger, a local frontend, or a different
+# localhost hostname. Permit browser preflight requests and the internal-token
+# header; authentication remains enforced by ``verify_internal_token``.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:8090", "http://localhost:8090"],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 _ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
@@ -58,11 +77,57 @@ _DEFAULT_COLORS = {
 }
 
 _BOTTOM_ALIASES = {"wide_leg": "wide", "baggy": "wide"}
+_VALID_CUTS = {"skinny", "slim", "straight", "bootcut", "relaxed", "wide"}
+_PLACEHOLDER_VALUES = {"", "string", "none", "null", "undefined"}
+
+
+def _realistic_base_model(gender: str) -> Path:
+
+    suffix = "male" if str(gender).lower() == "male" else "female"
+
+    base_dir = _ASSETS_DIR / "human_bases"
+
+    highpoly = base_dir / f"{suffix}_highpoly_rigged.glb"
+
+    neutral = base_dir / f"{suffix}_neutral.glb"
+
+    if highpoly.is_file():
+        return highpoly
+
+    if settings.use_realistic_base_mode:
+        raise FileNotFoundError(f"Realistic base model missing: {highpoly}")
+
+    if neutral.is_file():
+        return neutral
+
+    raise FileNotFoundError(f"No human base model found for {suffix}")
 
 
 def _canonical_cut(cut: str) -> str:
     key = (cut or "straight").strip().lower()
-    return _BOTTOM_ALIASES.get(key, key)
+    key = _BOTTOM_ALIASES.get(key, key)
+    return key if key in _VALID_CUTS else "straight"
+
+
+def _clean_optional_text(value: Optional[str]) -> str:
+    text = (value or "").strip()
+    return "" if text.lower() in _PLACEHOLDER_VALUES else text
+
+
+def _is_hex_color(value: Optional[str]) -> bool:
+    text = _clean_optional_text(value).lstrip("#")
+    if len(text) != 6:
+        return False
+    try:
+        int(text, 16)
+    except ValueError:
+        return False
+    return True
+
+
+def _positive_optional(value: Optional[float]) -> Optional[float]:
+    """Treat form placeholders such as ``0`` as an omitted measurement."""
+    return value if value is not None and value > 0 else None
 
 
 def _clamp_unit(value: float) -> float:
@@ -103,7 +168,9 @@ def _mild_body_morphs(gender_key: str, measurements: dict) -> dict:
     chest_ratio = delta("chest_cm")
     thigh_ratio = delta("thigh_cm")
     return {
-        "weight": _clamp_unit((waist_ratio + hip_ratio + chest_ratio + thigh_ratio) / 4.0),
+        "weight": _clamp_unit(
+            (waist_ratio + hip_ratio + chest_ratio + thigh_ratio) / 4.0
+        ),
         "muscle": _clamp_unit((chest_ratio - waist_ratio) * 0.5),
         "proportions": delta("height_cm"),
         "waist_ratio": waist_ratio,
@@ -121,7 +188,11 @@ def _zero_face_morphs() -> dict:
 
 def _default_assets(gender_key: str, cut: str) -> dict:
     return {
-        "hair_id": "short_crop" if gender_key == "male" else "shoulder_straight",
+        # The former female fallback is a smooth inverted-bob shell. The layered
+        # strand-card asset gives uncertain photo jobs a softer, natural outline.
+        "hair_id": (
+            "short_crop" if gender_key == "male" else "layered_shoulder_waves_2c"
+        ),
         "top_id": "tshirt_fitted",
         "bottom_cut": _canonical_cut(cut),
         "footwear_id": "sneakers",
@@ -177,7 +248,9 @@ def _assets_from(gender_key: str, cut: str, raw) -> dict:
                 selected[key] = value
     selected["bottom_cut"] = _canonical_cut(cut)
     selected["footwear_id"] = selected.get("footwear_id") or "sneakers"
-    selected.setdefault("eyebrow_id", "eyebrow008" if gender_key == "male" else "eyebrow001")
+    selected.setdefault(
+        "eyebrow_id", "eyebrow008" if gender_key == "male" else "eyebrow001"
+    )
     return selected
 
 
@@ -191,7 +264,9 @@ _IDEAL_EASE_CM = {
 }
 
 
-def _is_shorts_category(category: str | None, category_name: str | None = None, length: str | None = None) -> bool:
+def _is_shorts_category(
+    category: str | None, category_name: str | None = None, length: str | None = None
+) -> bool:
     for raw in (category, category_name, length):
         token = str(raw or "").lower().strip()
         if token and ("short" in token or "bermuda" in token):
@@ -199,10 +274,14 @@ def _is_shorts_category(category: str | None, category_name: str | None = None, 
     return False
 
 
-def _compute_fit_metrics(cut: str, measurements: dict, product_fit: dict, category: str = "") -> dict:
+def _compute_fit_metrics(
+    cut: str, measurements: dict, product_fit: dict, category: str = ""
+) -> dict:
     canonical_cut = _canonical_cut(cut)
     is_shorts = _is_shorts_category(category)
-    ideal_waist_ease, ideal_hip_ease = (3.5, 4.5) if is_shorts else _IDEAL_EASE_CM.get(canonical_cut, (2.5, 4.0))
+    ideal_waist_ease, ideal_hip_ease = (
+        (3.5, 4.5) if is_shorts else _IDEAL_EASE_CM.get(canonical_cut, (2.5, 4.0))
+    )
 
     body_waist = float(measurements.get("waist_cm") or 78.0)
     body_hip = float(measurements.get("hip_cm") or 96.0)
@@ -211,7 +290,12 @@ def _compute_fit_metrics(cut: str, measurements: dict, product_fit: dict, catego
     prod_waist = _as_float(product_fit.get("product_waist_cm"))
     prod_hip = _as_float(product_fit.get("product_hip_cm"))
     prod_inseam = _as_float(product_fit.get("product_inseam_cm"))
-    stretch_pct = max(0.0, min(40.0, float(_as_float(product_fit.get("fabric_stretch_percentage")) or 2.0)))
+    stretch_pct = max(
+        0.0,
+        min(
+            40.0, float(_as_float(product_fit.get("fabric_stretch_percentage")) or 2.0)
+        ),
+    )
 
     waist_ease = round((prod_waist - body_waist) if prod_waist else ideal_waist_ease, 2)
     hip_ease = round((prod_hip - body_hip) if prod_hip else ideal_hip_ease, 2)
@@ -234,8 +318,27 @@ def _compute_fit_metrics(cut: str, measurements: dict, product_fit: dict, catego
         hip_dev *= 0.55
     inseam_dev = max(0.0, abs(inseam_diff) - 2.0)
 
-    fit_score = int(round(max(45.0, min(99.0, 98.0 - waist_dev * 2.8 - hip_dev * 2.0 - inseam_dev * 1.5))))
-    comfort_score = int(round(max(45.0, min(99.0, 97.0 - max(0.0, strain_pct - 25.0) * 0.65 - max(0.0, waist_ease - 9.0) * 1.5))))
+    fit_score = int(
+        round(
+            max(
+                45.0,
+                min(99.0, 98.0 - waist_dev * 2.8 - hip_dev * 2.0 - inseam_dev * 1.5),
+            )
+        )
+    )
+    comfort_score = int(
+        round(
+            max(
+                45.0,
+                min(
+                    99.0,
+                    97.0
+                    - max(0.0, strain_pct - 25.0) * 0.65
+                    - max(0.0, waist_ease - 9.0) * 1.5,
+                ),
+            )
+        )
+    )
 
     if strain_pct >= 55.0:
         tension_rating = "High"
@@ -355,8 +458,11 @@ async def generate_avatar(
     category_id: Optional[str] = Form(None),
     category_name: Optional[str] = Form(None),
     photo: Optional[UploadFile] = File(None),
+    face_photo: Optional[UploadFile] = File(None),
     side_photo: Optional[UploadFile] = File(None),
+    back_photo: Optional[UploadFile] = File(None),
     garment_photo: Optional[UploadFile] = File(None),
+    showcase_mode: Literal["none", "openai"] = Form("none"),
 ):
     gender_key = "male" if gender.lower() == "male" else "female"
     if preferred_fit and preferred_fit.strip() and cut == "straight":
@@ -365,14 +471,40 @@ async def generate_avatar(
         rise = preferred_rise.strip()
     if preferred_length and preferred_length.strip() and length == "full_length":
         length = preferred_length.strip()
-    resolved_category = (garment_category or category or "").strip().lower()
-    if resolved_category in ("", "none", "null"):
-        resolved_category = ""
+    cut = _canonical_cut(cut)
+    # Strip documentation placeholders before they influence clothing mode,
+    # filenames, fit descriptions, or downstream asset selection.
+    size_label = _clean_optional_text(size_label) or None
+    product_color = _clean_optional_text(product_color) or None
+    wash_type = _clean_optional_text(wash_type) or None
+    stretch_preference = _clean_optional_text(stretch_preference) or None
+    category_name = _clean_optional_text(category_name) or None
+    category_id = _clean_optional_text(category_id) or None
+    waist_cm = _positive_optional(waist_cm)
+    hip_cm = _positive_optional(hip_cm)
+    chest_cm = _positive_optional(chest_cm)
+    thigh_cm = _positive_optional(thigh_cm)
+    inseam_cm = _positive_optional(inseam_cm)
+    product_waist_cm = _positive_optional(product_waist_cm)
+    product_hip_cm = _positive_optional(product_hip_cm)
+    product_inseam_cm = _positive_optional(product_inseam_cm)
+    product_length_cm = _positive_optional(product_length_cm)
+    age = int(age) if age is not None and age > 0 else None
+    # Prefer a valid explicit garment category, but let a Swagger placeholder
+    # fall through to the valid legacy ``category`` field.
+    resolved_category = (
+        _clean_optional_text(garment_category).lower()
+        or _clean_optional_text(category).lower()
+    )
     if _is_shorts_category(resolved_category, category_name, length):
         resolved_category = resolved_category or "shorts"
     photo_bytes = await photo.read() if photo is not None else None
+    face_photo_bytes = await face_photo.read() if face_photo is not None else None
     side_photo_bytes = await side_photo.read() if side_photo is not None else None
-    garment_photo_bytes = await garment_photo.read() if garment_photo is not None else None
+    back_photo_bytes = await back_photo.read() if back_photo is not None else None
+    garment_photo_bytes = (
+        await garment_photo.read() if garment_photo is not None else None
+    )
 
     effective_clothing_mode = clothing_mode
     if effective_clothing_mode == "auto":
@@ -387,7 +519,9 @@ async def generate_avatar(
             or (product_color and product_color.strip())
             or (wash_type and wash_type.strip())
         )
-        effective_clothing_mode = "tryon_catalog" if has_catalog_params else "preserve_user"
+        effective_clothing_mode = (
+            "tryon_catalog" if has_catalog_params else "preserve_user"
+        )
 
     job_id = uuid.uuid4().hex[:12]
     filename = f"avatar_{gender_key}_{(resolved_category + '_') if resolved_category and resolved_category != 'default' else ''}{cut.lower()}_{job_id}.glb"
@@ -422,18 +556,22 @@ async def generate_avatar(
     work_dir = Path(tempfile.mkdtemp(prefix=f"mf_avatar_{job_id}_"))
     generation_mode = "mpfb2_360"
     try:
-        if photo_bytes:
+        if photo_bytes or face_photo_bytes:
             analysis = analyze_user_photo(
                 photo_bytes,
                 side_photo_bytes,
                 gender_key,
                 raw_measurements,
+                back_photo_bytes=back_photo_bytes,
+                face_photo_bytes=face_photo_bytes,
                 weight_kg=weight_kg,
                 age=age,
                 body_shape=body_shape,
             )
             colors = _colors_from(analysis.get("colors"))
-            measurements = _measurements_from(measurements, analysis.get("measurements"))
+            measurements = _measurements_from(
+                measurements, analysis.get("measurements")
+            )
             body_morphs = _body_morphs_from(
                 analysis.get("body_morphs"), gender_key, measurements
             )
@@ -450,15 +588,25 @@ async def generate_avatar(
             brow_metrics = analysis.get("brow_metrics")
             facial_hair = analysis.get("facial_hair")
             face_asymmetry = analysis.get("face_asymmetry")
-            detected_outfit = analysis.get("detected_outfit") or _default_detected_outfit()
-            pose_quality = analysis.get("pose_quality") or {"front_yaw_deg": 0.0, "arm_pose": "relaxed", "occlusion_flags": []}
+            detected_outfit = (
+                analysis.get("detected_outfit") or _default_detected_outfit()
+            )
+            pose_quality = analysis.get("pose_quality") or {
+                "front_yaw_deg": 0.0,
+                "arm_pose": "relaxed",
+                "occlusion_flags": [],
+            }
             fitzpatrick_type = analysis.get("fitzpatrick_type")
             anthropometry_report = analysis.get("anthropometry_report")
-            resolved_body_shape = analysis.get("body_shape") or ((body_shape or "").lower().strip() or None)
+            resolved_body_shape = analysis.get("body_shape") or (
+                (body_shape or "").lower().strip() or None
+            )
             top_png = analysis.get("top_crop_png")
             bottom_png = analysis.get("bottom_crop_png")
             side_top_png = analysis.get("side_top_crop_png")
             side_bottom_png = analysis.get("side_bottom_crop_png")
+            back_top_png = analysis.get("back_top_crop_png")
+            back_bottom_png = analysis.get("back_bottom_crop_png")
         else:
             coupled = compute_coupled_proportions(
                 gender=gender_key,
@@ -484,16 +632,27 @@ async def generate_avatar(
             facial_hair = None
             face_asymmetry = None
             detected_outfit = _default_detected_outfit()
-            pose_quality = {"front_yaw_deg": 0.0, "arm_pose": "relaxed", "occlusion_flags": []}
+            pose_quality = {
+                "front_yaw_deg": 0.0,
+                "arm_pose": "relaxed",
+                "occlusion_flags": [],
+            }
             fitzpatrick_type = None
-            anthropometry_report = {**coupled.to_dict(), "shoulder_hip_ratio": coupled.shr}
+            anthropometry_report = {
+                **coupled.to_dict(),
+                "shoulder_hip_ratio": coupled.shr,
+            }
             resolved_body_shape = coupled.body_shape
             top_png = None
             bottom_png = None
             side_top_png = None
             side_bottom_png = None
+            back_top_png = None
+            back_bottom_png = None
 
-        if skin_tone_hex:
+        # Swagger UI displays "string" for free-text fields. Never let that
+        # placeholder replace a sampled skin colour or select a fake category.
+        if _is_hex_color(skin_tone_hex):
             colors["skin"] = skin_tone_hex
 
         garment_from_upload = False
@@ -504,7 +663,7 @@ async def generate_avatar(
                 garment_from_upload = True
                 if g_hex:
                     colors["bottom"] = g_hex
-        if product_color and not garment_from_upload:
+        if _is_hex_color(product_color) and not garment_from_upload:
             colors["bottom"] = product_color
 
         face_crop_path = None
@@ -524,6 +683,8 @@ async def generate_avatar(
         bottom_tex_path = _write_tex("bottom_crop.png", bottom_png)
         side_top_tex_path = _write_tex("side_top_crop.png", side_top_png)
         side_bottom_tex_path = _write_tex("side_bottom_crop.png", side_bottom_png)
+        back_top_tex_path = _write_tex("back_top_crop.png", back_top_png)
+        back_bottom_tex_path = _write_tex("back_bottom_crop.png", back_bottom_png)
         face_parse_mask_path = _write_tex("face_parse_mask.png", face_parse_mask_png)
         face_hair_mask_path = _write_tex("face_hair_mask.png", face_hair_mask_png)
         if garment_from_upload:
@@ -548,13 +709,19 @@ async def generate_avatar(
             {
                 "waist_cm": waist_cm,
                 "hip_cm": hip_cm,
-                "inseam_cm": inseam_cm if inseam_cm is not None else measurements.get("inseam_cm"),
+                "inseam_cm": (
+                    inseam_cm
+                    if inseam_cm is not None
+                    else measurements.get("inseam_cm")
+                ),
             },
             product_fit,
             category=resolved_category,
         )
 
-        first_len = next((t.strip() for t in length.lower().split(",") if t.strip()), "full_length")
+        first_len = next(
+            (t.strip() for t in length.lower().split(",") if t.strip()), "full_length"
+        )
         if first_len not in ("extra_long", "full_length", "shorts"):
             first_len = first_len.replace("_length", "")
         if first_len == "full":
@@ -605,14 +772,24 @@ async def generate_avatar(
             "facial_hair": facial_hair,
             "top_tex_path": top_tex_path,
             "bottom_tex_path": bottom_tex_path,
-            "side_top_tex_path": side_top_tex_path,
-            "side_bottom_tex_path": side_bottom_tex_path,
+            # The garment material's second atlas panel is the rear panel. A
+            # real back crop therefore takes precedence; the side crop remains
+            # a useful fallback when only two views are supplied.
+            "side_top_tex_path": back_top_tex_path or side_top_tex_path,
+            "side_bottom_tex_path": back_bottom_tex_path or side_bottom_tex_path,
             "garment_source": garment_source,
         }
 
         gc.collect()
         gc.collect()
         t0 = time.perf_counter()
+        realistic_base = _realistic_base_model(gender_key)
+        if settings.use_realistic_base_mode and realistic_base.is_file():
+            # Do not return a static catalogue GLB here. The high-poly worker
+            # receives the same analysis payload as MPFB so it can fit the body,
+            # apply portrait detail and construct the requested outfit. Keeping
+            # the public mode value stable avoids an API change for clients.
+            payload["realistic_base_path"] = str(realistic_base)
         code, stdout, stderr = await run_blender_job(payload)
         elapsed = round(time.perf_counter() - t0, 3)
     finally:
@@ -621,7 +798,11 @@ async def generate_avatar(
     if code != 0 or not output_path.exists():
         raise HTTPException(
             status_code=500,
-            detail={"error": "Blender worker failed", "exit_code": code, "stderr": stderr[-1000:]},
+            detail={
+                "error": "Blender worker failed",
+                "exit_code": code,
+                "stderr": stderr[-1000:],
+            },
         )
 
     if stdout:
@@ -630,7 +811,10 @@ async def generate_avatar(
                 try:
                     blender_report = json.loads(line.split(":", 1)[1].strip())
                     if isinstance(blender_report, dict):
-                        anthropometry_report = {**(anthropometry_report or {}), **blender_report}
+                        anthropometry_report = {
+                            **(anthropometry_report or {}),
+                            **blender_report,
+                        }
                 except Exception:
                     pass
 
@@ -638,6 +822,64 @@ async def generate_avatar(
     s3_url = upload_glb_to_s3(output_path, filename)
     if s3_url and not settings.aws_s3_keep_local:
         output_path.unlink(missing_ok=True)
+
+    showcase = None
+    if showcase_mode == "openai":
+        showcase_filename = f"avatar_showcase_{job_id}.jpg"
+        showcase_path = settings.output_dir / showcase_filename
+        references = [
+            (
+                photo.filename if photo and photo.filename else "front.jpg",
+                photo_bytes or b"",
+                (photo.content_type if photo else "image/jpeg") or "image/jpeg",
+            ),
+            (
+                (
+                    side_photo.filename
+                    if side_photo and side_photo.filename
+                    else "side.jpg"
+                ),
+                side_photo_bytes or b"",
+                (side_photo.content_type if side_photo else "image/jpeg")
+                or "image/jpeg",
+            ),
+            (
+                (
+                    back_photo.filename
+                    if back_photo and back_photo.filename
+                    else "back.jpg"
+                ),
+                back_photo_bytes or b"",
+                (back_photo.content_type if back_photo else "image/jpeg")
+                or "image/jpeg",
+            ),
+        ]
+        try:
+            showcase = await asyncio.to_thread(
+                generate_showcase_image,
+                showcase_path,
+                references,
+                {
+                    "detected_outfit": detected_outfit,
+                    "fit_options": payload["fit_options"],
+                },
+            )
+            showcase.update(
+                {
+                    "status": "ready",
+                    "filename": showcase_filename,
+                    "download_url": f"/v1/avatar/showcase/{showcase_filename}",
+                    "reference_views": [
+                        name for name, data, _kind in references if data
+                    ],
+                }
+            )
+        except ShowcaseGenerationError as exc:
+            showcase = {
+                "status": "unavailable",
+                "label": "AI-generated studio preview — not measurement-grade",
+                "reason": str(exc),
+            }
 
     return AvatarGenerateResponse(
         job_id=job_id,
@@ -657,10 +899,13 @@ async def generate_avatar(
         fit_metrics=fit_metrics,
         detected_outfit=detected_outfit,
         anthropometry_report=anthropometry_report,
+        showcase=showcase,
     )
 
 
-@app.get("/v1/avatar/download/{filename}", dependencies=[Depends(verify_internal_token)])
+@app.get(
+    "/v1/avatar/download/{filename}", dependencies=[Depends(verify_internal_token)]
+)
 def download_avatar(filename: str):
     if Path(filename).name != filename:
         raise HTTPException(status_code=404, detail="File not found")
@@ -677,3 +922,19 @@ def download_avatar(filename: str):
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
     raise HTTPException(status_code=404, detail="File not found")
+
+
+@app.get(
+    "/v1/avatar/showcase/{filename}", dependencies=[Depends(verify_internal_token)]
+)
+def download_showcase(filename: str):
+    if (
+        Path(filename).name != filename
+        or not filename.startswith("avatar_showcase_")
+        or not filename.endswith(".jpg")
+    ):
+        raise HTTPException(status_code=404, detail="Showcase not found")
+    target = (settings.output_dir / filename).resolve()
+    if target.parent != settings.output_dir.resolve() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Showcase not found")
+    return FileResponse(target, media_type="image/jpeg", filename=filename)

@@ -1,0 +1,299 @@
+        write_bound_mhclo(path, human, verts, faces, delete_ids)
+        written[("tops", name)] = path
+    for name in CUT_GAP:
+        verts, faces, delete_ids, _hem, _rise = build_closed_pants(cloud, name, rise, length)
+        path = assets_dir / "library" / "bottoms" / f"{name}.mhclo"
+        write_bound_mhclo(path, human, verts, faces, delete_ids)
+        written[("bottoms", name)] = path
+    return written
+
+
+def _highpoly_top_id(outfit: dict, selected: dict) -> str:
+    """Map the vision vocabulary onto the procedural high-poly clothing cuts."""
+    raw = str(outfit.get("top_archetype") or selected.get("top_id") or "tshirt_crew").lower()
+    sleeve = str(outfit.get("sleeve_length") or "").lower()
+    if raw in ("crop_top", "sports_bra", "tank_top", "camisole") or sleeve == "sleeveless":
+        return "tank_top"
+    if "hood" in raw or "sweater" in raw:
+        return "hoodie_sweater"
+    if "button" in raw or "shirt" in raw and sleeve == "long":
+        return "button_shirt"
+    if sleeve == "long" or "long" in raw:
+        return "longsleeve_tee"
+    if "relaxed" in raw or "oversized" in raw:
+        return "tshirt_relaxed"
+    return "tshirt_fitted"
+
+
+def _highpoly_bottom_cut(outfit: dict, fit: dict, selected: dict) -> str:
+    raw = str(fit.get("cut") or selected.get("bottom_cut") or outfit.get("bottom_archetype") or "straight").lower()
+    if "skinny" in raw or "legging" in raw:
+        return "skinny"
+    if "boot" in raw:
+        return "bootcut"
+    if "wide" in raw or "baggy" in raw:
+        return "wide"
+    if "relaxed" in raw or "loose" in raw:
+        return "relaxed"
+    if "slim" in raw:
+        return "slim"
+    return "straight"
+
+
+def _import_realistic_base(path: Path):
+    if not path.is_file():
+        raise FileNotFoundError(f"Realistic base not found: {path}")
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    bodies = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
+    if not bodies:
+        raise RuntimeError("The realistic base has no mesh")
+    human = max(bodies, key=lambda obj: len(obj.data.vertices))
+    # Preserve the name used by existing GLB viewers and integrations.
+    human.name = "MPFBHuman"
+    return human
+
+
+def _apply_highpoly_face_decal(human, face_path: str | None, face_mask_path: str | None = None) -> bool:
+    """Project the normalized portrait onto a thin front-face decal.
+
+    The realistic bases do not share MPFB's UV layout, so ``paint_face_2k``
+    cannot safely be used on them. This topology-independent projection keeps
+    a user's visible facial detail without modifying the supplied base UVs.
+    """
+    if not face_path or not Path(str(face_path)).is_file():
+        return False
+    try:
+        image = bpy.data.images.load(str(face_path), check_existing=False)
+    except Exception:
+        return False
+
+    verts = list(human.data.vertices)
+    if len(verts) < 20:
+        return False
+    z0 = min(v.co.z for v in verts)
+    z1 = max(v.co.z for v in verts)
+    height = max(1e-4, z1 - z0)
+    head = [v for v in verts if v.co.z > z0 + 0.80 * height]
+    if len(head) < 20:
+        return False
+    cx = sum(v.co.x for v in head) / len(head)
+    # The source bases face -Y. Select only the facial hemisphere, not the
+    # rear scalp, before making a separate textured surface.
+    y_front = min(v.co.y for v in head)
+    y_back = max(v.co.y for v in head)
+    depth = max(1e-4, y_back - y_front)
+    xs = [v.co.x for v in head]
+    face_half_width = max(0.035, 0.47 * (max(xs) - min(xs)))
+    face_z0 = z0 + 0.815 * height
+    face_z1 = z0 + 0.992 * height
+    selected = {
+        v.index
+        for v in head
+        if abs(v.co.x - cx) <= face_half_width
+        and face_z0 <= v.co.z <= face_z1
+        and v.co.y <= y_front + 0.43 * depth
+    }
+    polys = [p for p in human.data.polygons if len(p.vertices) >= 3 and all(i in selected for i in p.vertices)]
+    if len(polys) < 8:
+        return False
+
+    old_to_new = {}
+    positions = []
+    uvs = []
+    for poly in polys:
+        for index in poly.vertices:
+            if index in old_to_new:
+                continue
+            v = human.data.vertices[index].co
+            old_to_new[index] = len(positions)
+            positions.append((v.x, v.y - 0.0008, v.z))
+            u = clamp(0.5 + 0.5 * (v.x - cx) / face_half_width, 0.0, 1.0)
+            w = clamp((v.z - face_z0) / max(1e-4, face_z1 - face_z0), 0.0, 1.0)
+            uvs.append((u, w))
+    faces = [tuple(old_to_new[i] for i in poly.vertices) for poly in polys]
+    mesh = bpy.data.meshes.new("PersonalizedFaceProjection")
+    mesh.from_pydata(positions, [], faces)
+    mesh.update()
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        for loop_index in poly.loop_indices:
+            vertex_index = mesh.loops[loop_index].vertex_index
+            uv_layer.data[loop_index].uv = uvs[vertex_index]
+    decal = bpy.data.objects.new("MPFBPersonalizedFace", mesh)
+    bpy.context.scene.collection.objects.link(decal)
+
+    material = make_material("MPFBPersonalizedFaceMaterial", "#d4ab98", 0.52, specular=0.28)
+    nt = material.node_tree
+    bsdf = next(node for node in nt.nodes if node.type == "BSDF_PRINCIPLED")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if face_mask_path and Path(str(face_mask_path)).is_file():
+        try:
+            mask_tex = nt.nodes.new("ShaderNodeTexImage")
+            mask_tex.image = bpy.data.images.load(str(face_mask_path), check_existing=False)
+            nt.links.new(mask_tex.outputs["Color"], bsdf.inputs["Alpha"])
+            try:
+                material.surface_render_method = "DITHERED"
+            except Exception:
+                pass
+        except Exception:
+            pass
+    mesh.materials.append(material)
+    return True
+
+
+def _export_highpoly_avatar(output_path: str) -> None:
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        bpy.ops.export_scene.gltf(
+            filepath=output_path,
+            export_format="GLB",
+            export_lights=True,
+            # Do not apply the armature modifier: that would discard the
+            # high-poly base rig during export.
+            export_apply=False,
+            export_normals=True,
+            export_tangents=True,
+            export_image_format="AUTO",
+        )
+    except TypeError:
+        bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB", export_lights=True, export_apply=False)
+    _strip_optional_extensions_required(output_path)
+
+
+def _closed_shell_object(name: str, bound_verts, faces, *, is_pants: bool, crotch_z=None):
+    """Create a clean, independent garment shell from body contour rings.
+
+    High-detail scan bases may include baked underwear geometry and do not share
+    MPFB topology.  Copying their individual faces produces holes and detached
+    fragments.  Contour shells are deliberately independent and opaque.
+    """
+    if not bound_verts or not faces:
+        raise RuntimeError(f"Could not build {name}: no usable contour shell")
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(v[1], v[2], v[3]) for v in bound_verts], [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    _add_front_back_atlas_uv(mesh, is_pants=is_pants, crotch_z=crotch_z)
+
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    solidify = obj.modifiers.new(name="Fabric thickness", type="SOLIDIFY")
+    solidify.thickness = 0.0025
+    solidify.offset = 0.0
+    solidify.use_rim = True
+    try:
+        bpy.ops.object.modifier_apply(modifier=solidify.name)
+    except Exception:
+        pass
+    smooth = obj.modifiers.new(name="Fabric smoothing", type="SUBSURF")
+    smooth.levels = 2
+    smooth.render_levels = 2
+    try:
+        bpy.ops.object.modifier_apply(modifier=smooth.name)
+    except Exception:
+        pass
+    obj.select_set(False)
+    return obj
+
+
+def build_highpoly_avatar_360(cfg: dict) -> None:
+    """Generate a fitted, coloured outfit directly over the realistic base.
+
+    Unlike MPFB clothing, these shells are sampled from the high-detail body
+    surface itself. Therefore height, inseam, girths and clothing cuts stay in
+    the same coordinate system rather than relying on MPFB-only topology.
+    """
+    output_path = str(cfg["output_path"])
+    human = _import_realistic_base(Path(str(cfg["realistic_base_path"])))
+    measurements = cfg.get("measurements") or {}
+    body_morphs = cfg.get("body_morphs") or {}
+    face_morphs = cfg.get("face_morphs") or {}
+    colors = cfg.get("colors") or {}
+    selected = cfg.get("selected_assets") or {}
+    outfit = dict(cfg.get("detected_outfit") or {})
+    fit = dict(cfg.get("fit_options") or {})
+    product_fit = cfg.get("product_fit") or {}
+    height_cm = fnum(measurements, "height_cm", 0.0)
+
+    # Body features are applied before sampling the garment surfaces.
+    if height_cm >= 80:
+        scale_height(human, height_cm / 100.0)
+    apply_inseam(human, fnum(measurements, "inseam_cm", 0.0))
+    apply_girths(human, measurements, body_morphs)
+    apply_face_morphs(human, face_morphs)
+    portrait_applied = _apply_highpoly_face_decal(
+        human,
+        cfg.get("face_crop_path"),
+        cfg.get("face_parse_mask_path"),
+    )
+
+    rise = str(fit.get("rise") or "mid_rise").lower()
+    if rise not in ("low_rise", "mid_rise", "high_rise"):
+        rise = "mid_rise"
+    length = str(fit.get("length") or "full_length").lower()
+    if length not in ("cropped", "ankle", "full_length", "extra_long", "shorts"):
+        length = "shorts" if str(outfit.get("bottom_archetype") or "").lower() == "shorts" else "full_length"
+    top_id = _highpoly_top_id(outfit, selected)
+    cut = _highpoly_bottom_cut(outfit, fit, selected)
+
+    cloud = _body_cloud(human)
+    top_verts, top_faces, _top_covered = build_closed_top(cloud, top_id)
+    bottom_verts, bottom_faces, _bottom_covered, _bottom_hem, _bottom_rise = build_closed_pants(
+        cloud, cut, rise, length
+    )
+    _z0, _height = _cloud_span(cloud)
+    bottom = _closed_shell_object(
+        "RealisticBottom", bottom_verts, bottom_faces, is_pants=True,
+        crotch_z=_crotch_z(cloud, _z0, _height),
+    )
+    top = _closed_shell_object("RealisticTop", top_verts, top_faces, is_pants=False)
+    top.name = "RealisticTop"
+    bottom.name = "RealisticBottom"
+
+    top_color = str(colors.get("top") or (outfit.get("colors") or {}).get("top_hex") or "#e3e4eb")
+    bottom_color = str(colors.get("bottom") or (outfit.get("colors") or {}).get("bottom_hex") or "#315b81")
+    tex_paths = {
+        "top": cfg.get("top_tex_path"),
+        "top_back": cfg.get("side_top_tex_path"),
+        "bottom": cfg.get("bottom_tex_path"),
+        "bottom_back": cfg.get("side_bottom_tex_path"),
+    }
+    pattern = outfit.get("patterns") or {}
+    garment_source = str(cfg.get("garment_source") or "procedural")
+    top_mat = garment_builder.build_archetype_pbr_material(
+        "RealisticTopMaterial", archetype=top_id, slot="top", hex_color=top_color,
+        tex_path=tex_paths["top"], side_tex_path=tex_paths["top_back"],
+        garment_source=garment_source, pattern=str(pattern.get("top") or "solid"),
+        preferred_look=str(fit.get("preferred_look") or "perfect_fit"),
+        wear_style=str(fit.get("wear_style") or "casual"),
+    )
+    bottom_mat = garment_builder.build_archetype_pbr_material(
+        "RealisticBottomMaterial", archetype="jeans_" + cut, slot="bottom", hex_color=bottom_color,
+        tex_path=tex_paths["bottom"], side_tex_path=tex_paths["bottom_back"],
+        garment_source=garment_source, pattern=str(pattern.get("bottom") or "denim_twill"),
+        preferred_look=str(fit.get("preferred_look") or "perfect_fit"),
+        wear_style=str(fit.get("wear_style") or "casual"),
+        wash_type=str(fit.get("wash_type") or ""),
+        stretch_preference=str(fit.get("stretch_preference") or ""),
+        folded_hem=bool(fit.get("folded_hem")),
+        is_zip_front=True,
+    )
+    top.data.materials.append(top_mat)
+    bottom.data.materials.append(bottom_mat)
+
+    # Centre and ground body and newly created clothes together. The imported
+    # base PBR material is deliberately retained, preserving its face/skin maps.
+    final_place(human)
+    add_studio_lights(human)
+    _export_highpoly_avatar(output_path)
+    print(
+        f"HIGH_POLY_DYNAMIC_OK:{output_path}:portrait_projection={str(portrait_applied).lower()}",
+        flush=True,
+    )
+
+
