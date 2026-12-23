@@ -1,4 +1,4 @@
-﻿"""
+"""
 Headless Blender worker for a true 360 degree MPFB2 avatar.
 
 Runs inside Blender (`import bpy`). `main()` always calls `build_mpfb2_avatar_360`.
@@ -6080,10 +6080,12 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
 
     _g_by_name = {g.name: g for g in garment_objs if g is not None}
     _close_fit = preferred_look in ("perfect_fit", "fitted", "tailored")
+    # Only skinny styles are pulled tight against the leg.
+    _bottom_arch = str(((assembled.get("slots") or {}).get("bottom") or {}).get("archetype") or "")
     _post_pose_clear(
         _g_by_name.get("MPFBBottom"), human, 0.0040,
         0.050 if _close_fit else 0.035,
-        max_clr=0.014 if _close_fit else None,
+        max_clr=0.014 if _close_fit and _bottom_arch in ("jeans_skinny", "leggings") else None,
     )
     _post_pose_clear(
         _g_by_name.get("MPFBTop"), human, 0.0035,
@@ -6191,7 +6193,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         cfg.get("pose_quality"),
     )
     print(f"DETECTED_OUTFIT: {json.dumps(detected_outfit)}", flush=True)
-
+    cfg["face_crop_path"] = None  # temporary test: no photo on face
     mesh_face_landmarks = skin_pbr.capture_mesh_face_landmarks(human)
     drop_helpers(human)
     cavity_ao = skin_pbr.bake_cpu_cavity_ao(human, uv_size=1024)
@@ -6271,7 +6273,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     identity_decal = False
     _face_ref = (cfg.get("pose_quality") or {}).get("face_reference_quality") or {}
     _face_ref_usable = bool(_face_ref.get("usable", True))
-    if face_projection_coverage < 0.42 and _face_ref_usable:
+    if False and face_projection_coverage < 0.42 and _face_ref_usable:
         try:
             identity_decal = skin_pbr.add_face_identity_decal(
                 human,
@@ -6426,4 +6428,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

@@ -1983,21 +1983,20 @@ def apply_fit_tension_folds_and_thickness(
         pass
 
     thick_m = _clamp((thickness_mm if thickness_mm != 2.0 else 1.6) / 1000.0, 0.0015, 0.0025)
-    if not neckline_slot:
-        sol_mod = obj.modifiers.new(name="MF_RimSolidify", type="SOLIDIFY")
-        sol_mod.thickness = thick_m
-        sol_mod.offset = 0.25
-        try:
-            sol_mod.use_even_offset = False
-            if hasattr(sol_mod, "thickness_clamp"):
-                sol_mod.thickness_clamp = 0.8
-        except Exception:
-            pass
-        sol_mod.use_rim = True
-        sol_mod.use_rim_only = True
-        sol_mod.vertex_group = rim_vg
-        if hasattr(sol_mod, "thickness_vertex_group"):
-            sol_mod.thickness_vertex_group = 0.0
+    sol_mod = obj.modifiers.new(name="MF_RimSolidify", type="SOLIDIFY")
+    sol_mod.thickness = thick_m
+    sol_mod.offset = 0.25
+    try:
+        sol_mod.use_even_offset = False
+        if hasattr(sol_mod, "thickness_clamp"):
+            sol_mod.thickness_clamp = 0.8
+    except Exception:
+        pass
+    sol_mod.use_rim = True
+    sol_mod.use_rim_only = True
+    sol_mod.vertex_group = rim_vg
+    if hasattr(sol_mod, "thickness_vertex_group"):
+        sol_mod.thickness_vertex_group = 0.0
 
     has_armature = any(m.type == "ARMATURE" for m in obj.modifiers)
     if apply_modifiers and not has_armature:

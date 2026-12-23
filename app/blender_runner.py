@@ -11,6 +11,9 @@ from typing import Tuple
 from typing import Optional
 from app.config import settings
 
+from app.config import settings
+
+logger = logging.getLogger(__name__)
 WORKER_SCRIPT = Path(__file__).resolve().parent.parent / "blender_scripts" / "blender_worker.py"
 _ROOT_DIR = Path(__file__).resolve().parent.parent
 
