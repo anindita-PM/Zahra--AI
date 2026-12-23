@@ -1,7 +1,6 @@
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, Field
 
-
 class Measurements(BaseModel):
     height_cm: float = Field(default=170.0, ge=120.0, le=230.0)
     weight_kg: Optional[float] = Field(default=None, ge=30.0, le=250.0)
