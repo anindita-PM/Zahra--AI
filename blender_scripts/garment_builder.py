@@ -1256,9 +1256,12 @@ def _customize_bottom_cut_rise_length(
         meas = measurements or {}
         body_inseam_cm = _fnum(meas, "inseam_cm", height * 100.0 * 0.45)
         prod_inseam_cm = _fnum(pfit, "product_inseam_cm", 0.0)
+        prod_length_cm = _fnum(pfit, "product_length_cm", 0.0)
         if prod_inseam_cm > 0.0 and body_inseam_cm > 0.0:
             inseam_diff_m = _clamp((prod_inseam_cm - body_inseam_cm) / 100.0, -0.14, 0.08)
             hem_delta -= inseam_diff_m
+        elif prod_length_cm > 0.0:
+            hem_delta = z_top - z_hem - prod_length_cm / 100.0
 
         if folded_hem:
             hem_delta += 0.015 * scale
@@ -1551,6 +1554,31 @@ def _weld_close_verts(obj, dist: float = 0.0005) -> None:
     bm.to_mesh(obj.data)
     bm.free()
     obj.data.update()
+
+
+def relax_straight_leg_drape(bottom_obj, human) -> None:
+    """Even out the knee transition without changing the hem, inseam, or rise."""
+    if bottom_obj is None:
+        return
+    ground, height, _crotch = _human_vertical_metrics(human)
+    bm = bmesh.new()
+    bm.from_mesh(bottom_obj.data)
+    verts = [vert for vert in bm.verts if ground + 0.14 * height < vert.co.z < ground + 0.44 * height]
+    for _ in range(6):
+        bmesh.ops.smooth_vert(bm, verts=verts, factor=0.35, use_axis_x=True, use_axis_y=True)
+    for side in (-1, 1):
+        leg = [vert for vert in verts if side * vert.co.x > 0.0]
+        if not leg:
+            continue
+        center = sum(vert.co.x for vert in leg) / len(leg)
+        for vert in leg:
+            # Straight denim hangs over the knee instead of tracing the joint.
+            z = (vert.co.z - ground) / height
+            ease = 0.012 * math.exp(-((z - 0.28) / 0.075) ** 2)
+            vert.co.x += ease * math.tanh((vert.co.x - center) / 0.033)
+    bm.to_mesh(bottom_obj.data)
+    bm.free()
+    bottom_obj.data.update()
 
 
 def _ensure_pelvis_fly_clearance(
@@ -2500,6 +2528,11 @@ def build_archetype_pbr_material(
 
     if use_photo_panels and front_rgb is not None:
         delit_front = _delight_fabric_crop(front_rgb, strength=0.45 if is_pants_like else 0.42)
+        if archetype == "sweater_knit" and pat_key == "solid":
+            # A flat-lay includes folds and shadows tied to its original pose.
+            # Keep the knit detail and soften the larger baked-in lighting.
+            cloth_color = np.median(delit_front, axis=(0, 1), keepdims=True)
+            delit_front = 0.58 * delit_front + 0.42 * cloth_color
         side_rgb = _load_rgb_array(side_tex_path, half, size)
         if side_rgb is not None:
             side_rgb = _delight_fabric_crop(side_rgb, strength=0.45)
@@ -2577,8 +2610,9 @@ def build_archetype_pbr_material(
             (yy >= 778.0 * s) & (yy <= 798.0 * s) & (xx >= 250.0 * s)
         ).astype(np.float32)
         fly = np.maximum(fly_vert, fly_curve)
-        h_map += 0.50 * fly
-        seam_accum = np.maximum(seam_accum, fly)
+        if not use_photo_panels:
+            h_map += 0.50 * fly
+            seam_accum = np.maximum(seam_accum, fly)
 
         # Back patch pockets (Back panel u >= 0.5)
         for px0, px1 in ((585.0 * s, 710.0 * s), (814.0 * s, 939.0 * s)):
@@ -2596,7 +2630,7 @@ def build_archetype_pbr_material(
             atlas[:, :, :3] = np.clip(atlas[:, :, :3] * (1.0 - 0.16 * pocket[:, :, None]) + stitch_col[None, None, :] * (0.14 * pocket[:, :, None]), 0.0, 1.0)
 
         # Front scoop pockets + right coin pocket + waistband belt loops (classic 5-pocket jeans identity)
-        if is_denim:
+        if is_denim and not use_photo_panels:
             # Waistband double topstitching (upper & lower waistband seams)
             wb_lo = np.exp(-(((yy - 928.0 * s) / (2.4 * s)) ** 2))
             h_map += 0.35 * wb_lo
@@ -2646,7 +2680,7 @@ def build_archetype_pbr_material(
             )
 
         # Hardware antique-brass visual tint on waistband button & scoop-pocket rivets
-        if has_metal_hw:
+        if has_metal_hw and not use_photo_panels:
             btn_m = np.hypot((xx - 0.25 * size) / 0.85, yy - 0.915 * size) <= (0.0024 * size)
             riv_m = np.zeros((size, size), dtype=bool)
             for rx, ry in ((0.16, 0.84), (0.34, 0.84)):
@@ -3177,6 +3211,10 @@ def assemble_outfit(
             norm_tex = None
             norm_side_tex = None
 
+        catalog_top_uploaded = bool(tpaths.get("catalog_top_uploaded"))
+        if catalog_top_uploaded:
+            norm_tex = top_tex
+            norm_side_tex = side_top_tex
         top_entry = _resolve_catalog_entry(cat, "top", norm_arch, resolved_assets) or _resolve_catalog_entry(cat, "top", "tshirt_crew", resolved_assets)
 
         # Compute target rise_z from human metrics so top tucks cleanly above waistband
@@ -3191,7 +3229,7 @@ def assemble_outfit(
             target_rise_z = base_rise_z
 
         if top_entry is not None:
-            tucked_top = True
+            tucked_top = not catalog_top_uploaded
             _build_slot(
                 "top",
                 "MPFBTop",
@@ -3201,7 +3239,7 @@ def assemble_outfit(
                 norm_side_tex,
                 str(patterns.get("fullbody" if det_full != "none" else "top") or "solid"),
                 ease_override=1.8 if normalized_top else None,
-                is_tuck_top=True,
+                is_tuck_top=tucked_top,
                 rise_z_ref=target_rise_z,
                 is_zip_front=top_has_zipper,
             )

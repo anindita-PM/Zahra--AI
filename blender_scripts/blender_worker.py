@@ -1,8 +1,7 @@
 """
-Headless Blender worker for a true 360 degree MPFB2 avatar.
+Headless Blender worker for 360-degree avatars.
 
-Runs inside Blender (`import bpy`). `main()` always calls `build_mpfb2_avatar_360`.
-Clothes, hair, and sneakers come from `assets/catalog.json` as local `.mhclo` shells.
+Runs inside Blender and selects the realistic GLB or MPFB2 pipeline per job.
 """
 
 import itertools
@@ -15,7 +14,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
@@ -1405,22 +1404,30 @@ def scale_height(obj, target_m):
     obj.data.update()
 
 
-def apply_inseam(obj, inseam_cm):
+def apply_inseam(obj, inseam_cm, companions=(), *, preserve_height=False):
     if inseam_cm < 40:
-        return
-    zs = [v.co.z for v in obj.data.vertices]
+        return 1.0
+    fitted = (obj, *companions)
+    zs = [v.co.z for mesh in fitted for v in mesh.data.vertices]
     z0 = min(zs)
-    height = max(zs) - z0
+    z1 = max(zs)
+    height = z1 - z0
     crotch = z0 + 0.46 * height
     ankle = z0 + 0.06 * height
     current = (crotch - ankle) * 100.0
     if current < 1:
-        return
+        return 1.0
     factor = clamp(inseam_cm / current, 0.90, 1.10)
-    for vert in obj.data.vertices:
-        if vert.co.z < crotch:
-            vert.co.z = crotch + (vert.co.z - crotch) * factor
-    obj.data.update()
+    fitted_crotch = z0 + (crotch - z0) * factor if preserve_height else crotch
+    upper_factor = (z1 - fitted_crotch) / (z1 - crotch)
+    for mesh in fitted:
+        for vert in mesh.data.vertices:
+            if vert.co.z < crotch:
+                vert.co.z = fitted_crotch + (vert.co.z - crotch) * factor
+            elif preserve_height:
+                vert.co.z = z1 + (vert.co.z - z1) * upper_factor
+        mesh.data.update()
+    return upper_factor
 
 
 def _strip_arm_outliers(verts, min_torso_x=0.10, gap=0.030):
@@ -1470,11 +1477,15 @@ def _band_stats(verts, z0, z1, pred):
     return cx, cy, circ, picked
 
 
-def _scale_around(verts, cx, cy, zc, sigma, factor, x_inner=None, x_outer=None):
+def _scale_around(verts, cx, cy, zc, sigma, factor, x_inner=None, x_outer=None, *, upper_fade=None):
     factor = clamp(factor, 0.88, 1.14)
     has_x_taper = (x_inner is not None and x_outer is not None and x_outer > x_inner)
     for vert in verts:
         weight = math.exp(-((vert.co.z - zc) ** 2) / (2 * sigma * sigma))
+        if upper_fade is not None:
+            start, end = upper_fade
+            t = clamp((vert.co.z - start) / (end - start), 0.0, 1.0)
+            weight *= 0.5 * (1.0 + math.cos(math.pi * t))
         if has_x_taper:
             ax = abs(vert.co.x - cx)
             if ax >= x_outer:
@@ -1487,7 +1498,7 @@ def _scale_around(verts, cx, cy, zc, sigma, factor, x_inner=None, x_outer=None):
         vert.co.y = cy + (vert.co.y - cy) * scale
 
 
-def apply_girths(obj, measurements, morphs):
+def apply_girths(obj, measurements, morphs, *, excluded_arm_ids=(), passes=1):
     body_ids = set(_verts_in_group(obj, ["body"]))
     arm_ids = set(
         _verts_in_group(
@@ -1495,8 +1506,11 @@ def apply_girths(obj, measurements, morphs):
             ["l-upperarm", "r-upperarm", "l-lowerarm", "r-lowerarm", "l-hand", "r-hand", "l-arm", "r-arm"],
         )
     )
+    arm_ids.update(excluded_arm_ids)
     verts = list(obj.data.vertices)
     measure_verts = [verts[i] for i in body_ids] if len(body_ids) >= 100 else verts
+    if excluded_arm_ids:
+        measure_verts = [vert for vert in measure_verts if vert.index not in arm_ids]
     z0 = min(v.co.z for v in measure_verts)
     height = max(v.co.z for v in measure_verts) - z0
     waist_z = z0 + 0.615 * height
@@ -1512,27 +1526,32 @@ def apply_girths(obj, measurements, morphs):
         "hip": (hip_z, 0.105, hip_cm),
         "chest": (chest_z, 0.105, fnum(measurements, "chest_cm")),
     }
-    for _name, (zc, sigma, cm) in targets.items():
-        if cm < 30:
-            continue
-        stats = _band_stats(measure_verts, zc - 0.05, zc + 0.05, lambda v, half=half: abs(v.co.x) < half)
-        if not stats:
-            continue
-        cx, cy, circ, _band = stats
-        if circ < 1e-3:
-            continue
-        torso_hw = max((abs(v.co.x - cx) for v in _band), default=0.18 * h_scale)
-        torso_hw = clamp(torso_hw, 0.155 * h_scale, 0.215 * h_scale)
-        x_inner = torso_hw + 0.005
-        x_outer = x_inner + 0.055
-        band = [
-            v
-            for v in verts
-            if v.index not in arm_ids
-            and abs(v.co.z - zc) <= 3.5 * sigma
-            and abs(v.co.x - cx) < x_outer
-        ]
-        _scale_around(band, cx, cy, zc, sigma, (cm / 100.0) / circ, x_inner=x_inner, x_outer=x_outer)
+    for _ in range(passes):
+        for zc, sigma, cm in targets.values():
+            if cm < 30:
+                continue
+            stats = _band_stats(measure_verts, zc - 0.05, zc + 0.05, lambda v: abs(v.co.x) < half)
+            if not stats:
+                continue
+            cx, cy, circ, sample = stats
+            if circ < 1e-3 or abs(cm - circ * 100.0) < 0.5:
+                continue
+            torso_hw = max((abs(v.co.x - cx) for v in sample), default=0.18 * h_scale)
+            torso_hw = clamp(torso_hw, 0.155 * h_scale, 0.215 * h_scale)
+            x_inner = torso_hw + 0.005
+            x_outer = x_inner + 0.055
+            band = [
+                v
+                for v in verts
+                if v.index not in arm_ids
+                and abs(v.co.z - zc) <= 3.5 * sigma
+                and abs(v.co.x - cx) < x_outer
+            ]
+            ratio = (cm / 100.0) / circ
+            _scale_around(
+                band, cx, cy, zc, sigma, ratio, x_inner=x_inner, x_outer=x_outer,
+                upper_fade=(z0 + 0.76 * height, z0 + 0.84 * height),
+            )
     thigh_cm = fnum(measurements, "thigh_cm")
     if hip_cm > 40 and thigh_cm > 0.65 * hip_cm:
         thigh_cm = 0.65 * hip_cm
@@ -1569,6 +1588,7 @@ def apply_girths(obj, measurements, morphs):
         + ",".join(f"{k}:{v:.1f}" for k, v in final_girths.items()),
         flush=True,
     )
+    return final_girths
 
 
 def apply_face_morphs(obj, morphs):
@@ -3180,6 +3200,70 @@ def add_eyes(body, eye_hex):
             poly.use_smooth = True
 
 
+def _attach_sunglasses(human, landmarks):
+    eyes = sorted(landmarks.get(key) for key in ("eye_l", "eye_r") if key in landmarks)
+    if len(eyes) != 2:
+        return
+    (left_x, left_z), (right_x, right_z) = eyes
+    span = right_x - left_x
+    if not 0.038 <= span <= 0.085:
+        return
+    center_x = (left_x + right_x) * 0.5
+    center_z = (left_z + right_z) * 0.5
+    face_band = [
+        v.co for v in human.data.vertices
+        if abs(v.co.x - center_x) < span and abs(v.co.z - center_z) < 0.016
+    ]
+    if not face_band:
+        return
+    front_y = min(co.y for co in face_band) - 0.006
+    rx, rz = 0.46 * span, 0.32 * span
+    vertices, faces, lens_faces = [], [], []
+
+    def depth(x):
+        return front_y + 0.009 * ((x - center_x) / span) ** 2
+
+    def add_bar(a, b, thickness):
+        start = len(vertices)
+        _axis, cross, up = _basis(tuple(b[i] - a[i] for i in range(3)))
+        for point in (a, b):
+            for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                vertices.append(tuple(point[i] + thickness * (u * cross[i] + v * up[i]) for i in range(3)))
+        faces.extend(_tube_faces(start, 2, 4))
+        faces.extend([(start + 3, start + 2, start + 1, start), tuple(range(start + 4, start + 8))])
+
+    steps = 24
+    for eye_x, eye_z in eyes:
+        start = len(vertices)
+        for inset in (0.0, 0.0024):
+            for i in range(steps):
+                angle = 2.0 * math.pi * i / steps
+                c, s = math.cos(angle), math.sin(angle)
+                x = eye_x + (rx - inset) * math.copysign(abs(c) ** 0.55, c)
+                z = eye_z + (rz - inset) * math.copysign(abs(s) ** 0.55, s)
+                vertices.append((x, depth(x) + inset * 0.4, z))
+        faces.extend(_tube_faces(start, 2, steps))
+        lens_faces.append(len(faces))
+        faces.append(tuple(range(start + steps, start + 2 * steps)))
+
+    z_bridge = center_z + rz * 0.42
+    inner_left, inner_right = left_x + rx - 0.001, right_x - rx + 0.001
+    add_bar((inner_left, depth(inner_left), z_bridge), (inner_right, depth(inner_right), z_bridge), 0.0018)
+    for side, (x, z) in zip((-1, 1), eyes):
+        x_outer = x + side * rx
+        add_bar((x_outer, depth(x_outer), z + rz * 0.46),
+                (x_outer - side * 0.004, front_y + 0.106, z + rz * 0.15), 0.002)
+
+    mesh = bpy.data.meshes.new("Sunglasses")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(make_material("SunglassesFrame", "#141519", 0.31, specular=0.40))
+    mesh.materials.append(make_material("SunglassesLenses", "#24272b", 0.17, specular=0.46))
+    for index in lens_faces:
+        mesh.polygons[index].material_index = 1
+    mesh.update()
+    bpy.context.scene.collection.objects.link(bpy.data.objects.new("MPFBSunglasses", mesh))
+
+
 def shift_all(dx, dy, dz):
     for obj in meshes():
         bake_world(obj)
@@ -3575,7 +3659,7 @@ def _narrow_z(cloud, z0, height, z_a, z_b):
     return best_z
 
 
-def build_closed_pants(cloud, cut, rise, length):
+def build_closed_pants(cloud, cut, rise, length, *, join_legs=False, product_fit=None, measurements=None):
     segs = 16
     z0, height = _cloud_span(cloud)
     crotch = _crotch_z(cloud, z0, height)
@@ -3587,6 +3671,8 @@ def build_closed_pants(cloud, cut, rise, length):
         hem = ankle + 0.42 * (crotch - ankle)
     elif length == "ankle":
         hem = ankle + 0.01
+    elif length == "extra_long":
+        hem = max(z0 + 0.012, ankle - 0.040 * (height / 1.70))
     else:
         hem = max(z0 + 0.012, ankle - 0.012)
     hem = min(hem, crotch - 0.08)
@@ -3597,15 +3683,33 @@ def build_closed_pants(cloud, cut, rise, length):
     else:
         rise_z = waist
     rise_z = max(rise_z, crotch + 0.035 * height)
+    if length != "shorts":
+        product_inseam = fnum(product_fit, "product_inseam_cm")
+        product_length = fnum(product_fit, "product_length_cm")
+        if product_inseam > 0:
+            hem = clamp(crotch - product_inseam / 100.0, z0 + 0.012, crotch - 0.08)
+        elif product_length > 0:
+            hem = clamp(rise_z - product_length / 100.0, z0 + 0.012, crotch - 0.08)
+
+    def product_gap(region):
+        size = fnum(product_fit, f"product_{region}_cm")
+        body_size = fnum(measurements, f"{region}_cm")
+        if size > 0 and body_size > 0:
+            return clamp((size - body_size) / (200.0 * math.pi), 0.0, 0.065)
+        return 0.0
+
+    hip_gap, waist_gap = product_gap("hip"), product_gap("waist")
     verts = []
     faces = []
     covered = []
     leg_rings = 10
+    leg_tops = []
+    leg_top_z = crotch - 0.015 * height if join_legs else crotch + 0.025 * height
     for side in (-1, 1):
         start = len(verts)
         for step in range(leg_rings):
             t = step / (leg_rings - 1)
-            z = hem + t * (crotch + 0.025 * height - hem)
+            z = hem + t * (leg_top_z - hem)
             band = _slice_points(
                 cloud,
                 z,
@@ -3620,15 +3724,45 @@ def build_closed_pants(cloud, cut, rise, length):
                 cx = _median_axis([p[1] for p in band])
                 cy = _median_axis([p[2] for p in band])
             gap = _gap_at(cut, t)
-            verts.extend(_angular_ring(band, cx, cy, z, gap, segs))
+            if join_legs and cut == "straight":
+                # Give denim room around the knee so it hangs past the joint.
+                gap += 0.009 * math.exp(-((t - 0.46) / 0.22) ** 2)
+            ring = _angular_ring(band, cx, cy, z, gap, segs)
+            if join_legs:
+                # Keep the two leg surfaces from crossing at the inseam.
+                ring = [
+                    (index, side * max(0.003, side * x), y, zz,
+                     dx + side * max(0.0, 0.003 - side * x), dy, dz)
+                    for index, x, y, zz, dx, dy, dz in ring
+                ]
+            verts.extend(ring)
             if 0.08 < t < 0.96:
                 covered.extend(p[0] for p in band)
         faces.extend(_tube_faces(start, leg_rings, segs))
+        leg_tops.append(start + (leg_rings - 1) * segs)
+
+    if join_legs:
+        left, right = leg_tops
+        quarter, three_quarters = segs // 4, 3 * segs // 4
+        outer = (
+            list(range(right, right + quarter + 1))
+            + list(range(left + quarter, left + three_quarters + 1))
+            + list(range(right + three_quarters, right + segs))
+        )
+        for step in range(segs // 2):
+            left_a = left + (three_quarters + step) % segs
+            left_b = left + (three_quarters + step + 1) % segs
+            right_a = right + three_quarters - step
+            right_b = right_a - 1
+            faces.append((left_a, left_b, right_b, right_a))
+        segs = len(outer)
+
     hip_rings = 7
     start = len(verts)
+    hip_start_z = crotch + 0.03 * height if join_legs else crotch - 0.02 * height
     for step in range(hip_rings):
         t = step / (hip_rings - 1)
-        z = (crotch - 0.02 * height) + t * (rise_z - (crotch - 0.02 * height))
+        z = lerp(hip_start_z, rise_z, t)
         band = _slice_points(cloud, z, 0.035 * height, lambda p: abs(p[1]) < 0.28)
         if len(band) < 8:
             band = _slice_points(cloud, z, 0.06 * height, lambda p: abs(p[1]) < 0.32)
@@ -3636,13 +3770,19 @@ def build_closed_pants(cloud, cut, rise, length):
             continue
         cx = _median_axis([p[1] for p in band])
         cy = _median_axis([p[2] for p in band])
-        gap = _gap_at(cut, 1.0) + 0.012
+        cut_gap = _gap_at(cut, 1.0)
+        default_gap = lerp(0.65 * cut_gap, 0.007 + 0.10 * cut_gap, t) if join_legs else cut_gap + 0.012
+        gap = max(default_gap, lerp(hip_gap, waist_gap, t))
         ring = _angular_ring(band, cx, cy, z, gap, segs)
         if len(ring) == segs:
             verts.extend(ring)
             if 0.05 < t < 0.92:
                 covered.extend(p[0] for p in band)
     hip_count = (len(verts) - start) // segs
+    if join_legs and hip_count:
+        for step, lower in enumerate(outer):
+            nxt = (step + 1) % segs
+            faces.append((lower, outer[nxt], start + nxt, start + step))
     if hip_count >= 2:
         faces.extend(_tube_faces(start, hip_count, segs))
     return verts, faces, sorted(set(covered)), hem, rise_z
@@ -3696,20 +3836,24 @@ def _arm_elbow(cloud, shoulder, wrist, side):
     return (ep[1], ep[2], ep[3])
 
 
-def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs):
+def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs, *, fitted=False):
     shoulder, wrist = _arm_ends(cloud, z0, height, side)
     steps = 5 if t_end < 0.5 else 8
     rings = []
     covered = []
     for step in range(steps):
-        t = t_end * step / (steps - 1)
+        progress = step / (steps - 1)
+        t = lerp(-0.10, t_end - 0.07, progress) if fitted else t_end * progress
         origin = tuple(lerp(shoulder[i], wrist[i], t) for i in range(3))
         axis = tuple(wrist[i] - shoulder[i] for i in range(3))
+        uu, vv, ww = _basis(axis)
         near = []
         for point in cloud:
             if point[1] * side < 0.06:
                 continue
             if _point_axis_dist((point[1], point[2], point[3]), origin, axis) > 0.07:
+                continue
+            if fitted and abs(sum((point[i + 1] - origin[i]) * uu[i] for i in range(3))) > 0.022:
                 continue
             if dist3((point[1], point[2], point[3]), origin) > 0.08:
                 continue
@@ -3718,15 +3862,30 @@ def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs):
             radius = 0.04 * (height / 1.70)
             bind = min(cloud, key=lambda p: dist3((p[1], p[2], p[3]), origin))
         else:
-            radius = max(_point_axis_dist((p[1], p[2], p[3]), origin, axis) for p in near)
+            if fitted and progress > 0.25:
+                # Follow the cross-section of the arm instead of flaring around
+                # an off-centre shoulder-to-wrist line.
+                offsets = []
+                for direction in (vv, ww):
+                    projected = [sum((p[i + 1] - origin[i]) * direction[i] for i in range(3)) for p in near]
+                    offsets.append(clamp(0.5 * (min(projected) + max(projected)), -0.020, 0.020))
+                origin = tuple(origin[i] + offsets[0] * vv[i] + offsets[1] * ww[i] for i in range(3))
+            radii = sorted(_point_axis_dist((p[1], p[2], p[3]), origin, axis) for p in near)
+            radius = radii[int((len(radii) - 1) * 0.98)] if fitted else radii[-1]
             bind = min(near, key=lambda p: dist3((p[1], p[2], p[3]), origin))
             if 0.05 < t < 0.82:
                 covered.extend(p[0] for p in near)
-        _u, vv, ww = _basis(axis)
+        ease = lerp(gap, gap * 0.48, progress) if fitted else gap
+        if fitted:
+            # Extend the sleeve root inside the torso shell at the shoulder.
+            # Moving it sideways preserves the slope of the shoulder contour.
+            overlap = max(0.0, 1.0 - progress / 0.32)
+            origin = (origin[0] - side * 0.018 * overlap, origin[1], origin[2])
+            ease += 0.006 * overlap
         ring = []
         for step_s in range(segs):
             ang = 2.0 * math.pi * step_s / segs
-            offset = tuple((vv[i] * math.cos(ang) + ww[i] * math.sin(ang)) * (radius + gap) for i in range(3))
+            offset = tuple((vv[i] * math.cos(ang) + ww[i] * math.sin(ang)) * (radius + ease) for i in range(3))
             pos = tuple(origin[i] + offset[i] for i in range(3))
             ring.append(
                 (
@@ -3743,24 +3902,26 @@ def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs):
     return rings, covered
 
 
-def build_closed_top(cloud, top_id):
+def build_closed_top(cloud, top_id, *, torso_cloud=None, ease_scale=1.0):
     spec = TOP_SPEC.get(top_id, TOP_SPEC["tshirt_fitted"])
     segs = 16
     z0, height = _cloud_span(cloud)
     hem = z0 + spec["hem"] * height
     collar = z0 + spec["collar"] * height
-    ease = spec["ease"]
+    ease = spec["ease"] * ease_scale
     verts = []
     faces = []
     covered = []
     n_rings = 9
     start = 0
+    torso_points = torso_cloud or cloud
     for step in range(n_rings):
         t = step / (n_rings - 1)
         z = hem + t * (collar - hem)
-        band = _slice_points(cloud, z, 0.03 * height, lambda p: abs(p[1]) < 0.23 * (height / 1.70))
+        band_width = lerp(0.03, 0.01, t) if torso_cloud else 0.03
+        band = _slice_points(torso_points, z, band_width * height, lambda p: abs(p[1]) < 0.23 * (height / 1.70))
         if len(band) < 8:
-            band = _slice_points(cloud, z, 0.05 * height, lambda p: abs(p[1]) < 0.28)
+            band = _slice_points(torso_points, z, 0.05 * height, lambda p: abs(p[1]) < 0.28)
         if len(band) < 4:
             continue
         cx = _median_axis([p[1] for p in band])
@@ -3778,7 +3939,9 @@ def build_closed_top(cloud, top_id):
     if sleeve != "none":
         t_end = 0.42 if sleeve == "short" else 0.9
         for side in (-1, 1):
-            rings, arm_ids = _sleeve_tube(cloud, z0, height, side, ease + 0.006, t_end, 10)
+            rings, arm_ids = _sleeve_tube(
+                cloud, z0, height, side, ease + 0.006, t_end, 10, fitted=torso_cloud is not None,
+            )
             if len(rings) < 2:
                 continue
             s0 = len(verts)
@@ -5563,8 +5726,10 @@ def _highpoly_top_id(outfit: dict, selected: dict) -> str:
     sleeve = str(outfit.get("sleeve_length") or "").lower()
     if raw in ("crop_top", "sports_bra", "tank_top", "camisole") or sleeve == "sleeveless":
         return "tank_top"
-    if "hood" in raw or "sweater" in raw:
+    if "hood" in raw:
         return "hoodie_sweater"
+    if raw == "sweater_knit":
+        return "longsleeve_tee"
     if "button" in raw or "shirt" in raw and sleeve == "long":
         return "button_shirt"
     if sleeve == "long" or "long" in raw:
@@ -5589,17 +5754,125 @@ def _highpoly_bottom_cut(outfit: dict, fit: dict, selected: dict) -> str:
     return "straight"
 
 
-def _import_realistic_base(path: Path):
+def _relax_scan_hand(human, name, wrist):
+    group = human.vertex_groups.get(name)
+    if group is None:
+        return
+    hand = [
+        (human.data.vertices[index], weight)
+        for index in _verts_in_group(human, [name])
+        for weight in (group.weight(index),)
+    ]
+    if len(hand) < 20:
+        return
+    ordered = sorted((vert.co - wrist for vert, _weight in hand), key=lambda delta: delta.length_squared)
+    fingertips = ordered[-max(3, len(ordered) // 20):]
+    direction = (sum(fingertips, Vector()) / len(fingertips))
+    reach = direction.length
+    if not 0.08 <= reach <= 0.26:
+        return
+    direction.normalize()
+    inward = Vector((-math.copysign(1.0, wrist.x), 0.0, 0.0))
+    axis = direction.cross(inward)
+    if axis.length < 0.15:
+        return
+    knuckles = wrist + direction * (reach * 0.53)
+    axis.normalize()
+    for vert, weight in hand:
+        offset = vert.co - knuckles
+        amount = clamp(offset.dot(direction) / (reach * 0.47), 0.0, 1.0)
+        if amount > 0:
+            bend = Quaternion(axis, math.radians(19.0) * amount * amount * weight)
+            vert.co = knuckles + bend @ offset
+    human.data.update()
+
+
+def _import_realistic_base(path: Path, height_cm: float):
     if not path.is_file():
         raise FileNotFoundError(f"Realistic base not found: {path}")
     bpy.ops.import_scene.gltf(filepath=str(path))
+    for obj in list(bpy.context.scene.objects):
+        if obj.type in {"LIGHT", "CAMERA"} or (
+            obj.type == "MESH" and obj.name == "Icosphere" and not obj.data.materials
+        ):
+            bpy.data.objects.remove(obj, do_unlink=True)
+
     bodies = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
     if not bodies:
-        raise RuntimeError("The realistic base has no mesh")
-    human = max(bodies, key=lambda obj: len(obj.data.vertices))
-    # Preserve the name used by existing GLB viewers and integrations.
+        raise RuntimeError(f"The realistic base has no mesh: {path}")
+    by_name = {obj.name: obj for obj in bodies}
+    human = by_name.get("MPFBHuman") or max(bodies, key=lambda obj: len(obj.data.vertices))
     human.name = "MPFBHuman"
-    return human
+    rig = human.find_armature()
+    if rig is not None:
+        rig.animation_data_clear()
+        for bone in rig.pose.bones:
+            bone.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+
+    # The fitted MPFB export has missing skin under its original clothing.
+    # Keep those layers as part of the base when generating from that export.
+    source_outfit = {
+        slot: by_name[name]
+        for slot, name in (("top", "MPFBTop"), ("bottom", "MPFBBottom"))
+        if name in by_name
+    }
+    body_points = _world_points(human)
+    if source_outfit:
+        z_min = min((obj.matrix_world @ Vector(corner)).z for obj in bodies for corner in obj.bound_box)
+        z_max = max((obj.matrix_world @ Vector(corner)).z for obj in bodies for corner in obj.bound_box)
+    else:
+        z_min = min(p.z for p in body_points)
+        z_max = max(p.z for p in body_points)
+    if z_max - z_min < 1e-4:
+        raise RuntimeError(f"The realistic base has no usable height: {path}")
+    center = Vector((
+        0.5 * (min(p.x for p in body_points) + max(p.x for p in body_points)),
+        0.5 * (min(p.y for p in body_points) + max(p.y for p in body_points)),
+        z_min,
+    ))
+    factor = (height_cm / 100.0) / (z_max - z_min) if height_cm >= 80 else 1.0
+    placement = Matrix.Scale(factor, 4) @ Matrix.Translation(-center)
+    # The fitted garments and face are static. Bake the matching body in its
+    # rest position so a GLB importer does not draw bone shapes over the model.
+    for obj in bodies:
+        obj.data.transform(placement @ obj.matrix_world, shape_keys=True)
+        obj.parent = None
+        obj.matrix_world = Matrix.Identity(4)
+        for modifier in list(obj.modifiers):
+            if modifier.type == "ARMATURE":
+                obj.modifiers.remove(modifier)
+        obj.data.update()
+    hand_anchors = {}
+    if rig is not None:
+        for name in ("LeftHand", "RightHand"):
+            bone = rig.data.bones.get(name)
+            if bone is not None:
+                hand_anchors[name] = placement @ rig.matrix_world @ bone.head_local
+    for armature in [obj for obj in bpy.context.scene.objects if obj.type == "ARMATURE"]:
+        bpy.data.objects.remove(armature, do_unlink=True)
+    bpy.context.view_layer.update()
+    return human, bodies, source_outfit, hand_anchors
+
+
+def _recolor_realistic_outfit(source_outfit, colors, outfit):
+    detected_colors = outfit.get("colors") or {}
+    for slot, obj in source_outfit.items():
+        color = colors.get(slot) or detected_colors.get(f"{slot}_hex")
+        if not color:
+            continue
+        for index, material in enumerate(obj.data.materials):
+            if material is None or material.node_tree is None:
+                continue
+            material = material.copy()
+            obj.data.materials[index] = material
+            shader = next((node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+            if shader is None:
+                continue
+            base = shader.inputs["Base Color"]
+            for link in list(base.links):
+                material.node_tree.links.remove(link)
+            base.default_value = (*hex_to_linear_rgb(str(color)), 1.0)
 
 
 def _apply_highpoly_face_decal(human, face_path: str | None, face_mask_path: str | None = None) -> bool:
@@ -5609,11 +5882,14 @@ def _apply_highpoly_face_decal(human, face_path: str | None, face_mask_path: str
     cannot safely be used on them. This topology-independent projection keeps
     a user's visible facial detail without modifying the supplied base UVs.
     """
-    if not face_path or not Path(str(face_path)).is_file():
+    if not face_path or not face_mask_path:
         return False
     try:
         image = bpy.data.images.load(str(face_path), check_existing=False)
+        mask_image = bpy.data.images.load(str(face_mask_path), check_existing=False)
     except Exception:
+        return False
+    if tuple(image.size) != tuple(mask_image.size) or min(image.size) < 16:
         return False
 
     verts = list(human.data.vertices)
@@ -5677,19 +5953,62 @@ def _apply_highpoly_face_decal(human, face_path: str | None, face_mask_path: str
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = image
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    if face_mask_path and Path(str(face_mask_path)).is_file():
-        try:
-            mask_tex = nt.nodes.new("ShaderNodeTexImage")
-            mask_tex.image = bpy.data.images.load(str(face_mask_path), check_existing=False)
-            nt.links.new(mask_tex.outputs["Color"], bsdf.inputs["Alpha"])
-            try:
-                material.surface_render_method = "DITHERED"
-            except Exception:
-                pass
-        except Exception:
-            pass
+    mask_tex = nt.nodes.new("ShaderNodeTexImage")
+    mask_tex.image = mask_image
+    nt.links.new(mask_tex.outputs["Color"], bsdf.inputs["Alpha"])
+    material.surface_render_method = "DITHERED"
     mesh.materials.append(material)
     return True
+
+
+def _portrait_for_projection(cfg, option):
+    quality = (cfg.get("pose_quality") or {}).get("face_reference_quality") or {}
+    face_path = cfg.get("face_crop_path")
+    mask_path = cfg.get("face_parse_mask_path")
+    if cfg.get(option) and quality.get("usable") and face_path and mask_path:
+        if Path(face_path).is_file() and Path(mask_path).is_file():
+            return face_path
+    return None
+
+
+def _calibrate_base_complexion(human, skin_hex):
+    """Tint warm skin texels without replacing the base face, hair, or UVs."""
+    import numpy as np
+
+    material = human.active_material
+    if material is None or material.node_tree is None:
+        return
+    shader = next((node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if shader is None or not shader.inputs["Base Color"].links:
+        return
+    texture = shader.inputs["Base Color"].links[0].from_node
+    if texture.type != "TEX_IMAGE" or texture.image is None:
+        return
+    source = texture.image
+    width, height = source.size
+    if min(width, height) < 16 or source.channels != 4:
+        return
+
+    values = np.empty(width * height * 4, dtype=np.float32)
+    source.pixels.foreach_get(values)
+    rgb = values.reshape((-1, 4))[:, :3]
+    red, green, blue = rgb.T
+    warmth = np.minimum(red - green, green - blue)
+    luma = 0.21 * red + 0.72 * green + 0.07 * blue
+    mask = np.clip((warmth - 0.018) * 21.0, 0.0, 1.0) * np.clip((luma - 0.24) * 7.0, 0.0, 1.0)
+    sample = rgb[mask > 0.55][::8]
+    if len(sample) < 100:
+        return
+    delta = np.clip(
+        (np.asarray(hex_to_rgb(skin_hex)) - np.median(sample, axis=0)) * 0.35,
+        -0.04, 0.04,
+    )
+    rgb[:] = np.clip(rgb + mask[:, None] * delta, 0.0, 1.0)
+    image = bpy.data.images.new("CalibratedBaseColor", width, height, alpha=True)
+    image.colorspace_settings.name = source.colorspace_settings.name
+    image.pixels.foreach_set(values)
+    image.pack()
+    texture.image = image
 
 
 def _export_highpoly_avatar(output_path: str) -> None:
@@ -5699,15 +6018,18 @@ def _export_highpoly_avatar(output_path: str) -> None:
             filepath=output_path,
             export_format="GLB",
             export_lights=True,
-            # Do not apply the armature modifier: that would discard the
-            # high-poly base rig during export.
             export_apply=False,
+            export_animations=False,
+            export_skins=False,
             export_normals=True,
             export_tangents=True,
             export_image_format="AUTO",
         )
     except TypeError:
-        bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB", export_lights=True, export_apply=False)
+        bpy.ops.export_scene.gltf(
+            filepath=output_path, export_format="GLB", export_lights=True,
+            export_apply=False, export_animations=False, export_skins=False,
+        )
     _strip_optional_extensions_required(output_path)
 
 
@@ -5758,7 +6080,6 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
     the same coordinate system rather than relying on MPFB-only topology.
     """
     output_path = str(cfg["output_path"])
-    human = _import_realistic_base(Path(str(cfg["realistic_base_path"])))
     measurements = cfg.get("measurements") or {}
     body_morphs = cfg.get("body_morphs") or {}
     face_morphs = cfg.get("face_morphs") or {}
@@ -5767,22 +6088,43 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
     outfit = dict(cfg.get("detected_outfit") or {})
     fit = dict(cfg.get("fit_options") or {})
     product_fit = cfg.get("product_fit") or {}
-    height_cm = fnum(measurements, "height_cm", 0.0)
+    human, base_meshes, source_outfit, hand_anchors = _import_realistic_base(
+        Path(str(cfg["realistic_base_path"])), fnum(measurements, "height_cm", 0.0)
+    )
+    inseam_cm = fnum(measurements, "inseam_cm", 0.0)
+
+    if source_outfit:
+        apply_inseam(
+            human, inseam_cm, [obj for obj in base_meshes if obj != human], preserve_height=True,
+        )
+        _recolor_realistic_outfit(source_outfit, colors, outfit)
+        final_place(human)
+        add_studio_lights(human)
+        _export_highpoly_avatar(output_path)
+        print(f"HIGH_POLY_DYNAMIC_OK:{output_path}:source_outfit=true", flush=True)
+        return
 
     # Body features are applied before sampling the garment surfaces.
-    if height_cm >= 80:
-        scale_height(human, height_cm / 100.0)
-    apply_inseam(human, fnum(measurements, "inseam_cm", 0.0))
-    apply_girths(human, measurements, body_morphs)
+    arm_ids = set(_verts_in_group(
+        human, ["LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand"],
+    ))
+    upper_factor = apply_inseam(human, inseam_cm, preserve_height=True)
+    girths = apply_girths(human, measurements, body_morphs, excluded_arm_ids=arm_ids, passes=3)
+    report = {f"{region}_circ_cm": round(value, 1) for region, value in girths.items()}
+    print(f"ANTHROPOMETRY_REPORT: {json.dumps(report)}", flush=True)
     apply_face_morphs(human, face_morphs)
+    face_quality = (cfg.get("pose_quality") or {}).get("face_reference_quality") or {}
+    if face_quality.get("usable") and colors.get("skin"):
+        _calibrate_base_complexion(human, colors["skin"])
     # The topology-independent decal is experimental. On some high-poly base
     # variants it creates repeated horizontal bands across the face/neck, so
     # it remains an explicit opt-in rather than corrupting a delivered avatar.
     portrait_applied = False
-    if bool(cfg.get("enable_highpoly_face_decal")):
+    face_path = _portrait_for_projection(cfg, "enable_highpoly_face_decal")
+    if face_path:
         portrait_applied = _apply_highpoly_face_decal(
             human,
-            cfg.get("face_crop_path"),
+            face_path,
             cfg.get("face_parse_mask_path"),
         )
 
@@ -5796,16 +6138,28 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
     cut = _highpoly_bottom_cut(outfit, fit, selected)
 
     cloud = _body_cloud(human)
-    top_verts, top_faces, _top_covered = build_closed_top(cloud, top_id)
-    bottom_verts, bottom_faces, _bottom_covered, _bottom_hem, _bottom_rise = build_closed_pants(
-        cloud, cut, rise, length
+    torso_cloud = [point for point in cloud if point[0] not in arm_ids] if arm_ids else cloud
+    look = str(fit.get("preferred_look") or "").lower()
+    ease_scale = {"tight": 0.80, "relaxed": 1.30, "loose": 1.30}.get(look, 1.0)
+    top_verts, top_faces, _top_covered = build_closed_top(
+        cloud, top_id, torso_cloud=torso_cloud if arm_ids else None, ease_scale=ease_scale,
     )
-    _z0, _height = _cloud_span(cloud)
+    bottom_verts, bottom_faces, _bottom_covered, _bottom_hem, _bottom_rise = build_closed_pants(
+        torso_cloud, cut, rise, length, join_legs=True, product_fit=product_fit, measurements=measurements,
+    )
+    _z0, _height = _cloud_span(torso_cloud)
+    crotch_z = _crotch_z(torso_cloud, _z0, _height)
     bottom = _closed_shell_object(
         "RealisticBottom", bottom_verts, bottom_faces, is_pants=True,
-        crotch_z=_crotch_z(cloud, _z0, _height),
+        crotch_z=crotch_z,
     )
     top = _closed_shell_object("RealisticTop", top_verts, top_faces, is_pants=False)
+    # Finger flex starts past the palm. It must not influence the direction
+    # and length of a sleeve, which ends near the wrist.
+    crown = _z0 + _height
+    for name, wrist in hand_anchors.items():
+        wrist.z = crown + (wrist.z - crown) * upper_factor
+        _relax_scan_hand(human, name, wrist)
     top.name = "RealisticTop"
     bottom.name = "RealisticBottom"
 
@@ -5819,8 +6173,14 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
     }
     pattern = outfit.get("patterns") or {}
     garment_source = str(cfg.get("garment_source") or "procedural")
+    top_archetype = "sweater_knit" if outfit.get("top_archetype") == "sweater_knit" else top_id
+    if cfg.get("catalog_top_uploaded"):
+        garment_builder._ensure_waistband_over_top(
+            bottom, top, _bottom_rise, crotch_z,
+            top_archetype=str(outfit.get("top_archetype") or top_id),
+        )
     top_mat = garment_builder.build_archetype_pbr_material(
-        "RealisticTopMaterial", archetype=top_id, slot="top", hex_color=top_color,
+        "RealisticTopMaterial", archetype=top_archetype, slot="top", hex_color=top_color,
         tex_path=tex_paths["top"], side_tex_path=tex_paths["top_back"],
         garment_source=garment_source, pattern=str(pattern.get("top") or "solid"),
         preferred_look=str(fit.get("preferred_look") or "perfect_fit"),
@@ -5842,7 +6202,11 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
 
     # Centre and ground body and newly created clothes together. The imported
     # base PBR material is deliberately retained, preserving its face/skin maps.
-    final_place(human)
+    z_min = min(p.z for obj in meshes() for p in _world_points(obj))
+    for obj in bpy.context.scene.objects:
+        if obj.parent is None:
+            obj.location.z -= z_min
+    bpy.context.view_layer.update()
     add_studio_lights(human)
     _export_highpoly_avatar(output_path)
     print(
@@ -5916,7 +6280,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     orient_body(human)
     apply_inseam(human, fnum(measurements, "inseam_cm", 0.0))
     scale_height(human, height_cm / 100.0)
-    apply_girths(human, measurements, body_morphs)
+    apply_girths(human, measurements, body_morphs, passes=2)
     if loaded_face == 0:
         apply_face_morphs(human, face_morphs)
 
@@ -5955,6 +6319,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         "bottom_tex_path": cfg.get("bottom_tex_path"),
         "side_bottom_tex_path": cfg.get("side_bottom_tex_path"),
         "garment_source": cfg.get("garment_source"),
+        "catalog_top_uploaded": cfg.get("catalog_top_uploaded"),
     }
     assembled = garment_builder.assemble_outfit(
         human,
@@ -6087,6 +6452,8 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     _close_fit = preferred_look in ("perfect_fit", "fitted", "tailored")
     # Only skinny styles are pulled tight against the leg.
     _bottom_arch = str(((assembled.get("slots") or {}).get("bottom") or {}).get("archetype") or "")
+    if cfg.get("catalog_top_uploaded") and _bottom_arch == "jeans_straight":
+        garment_builder.relax_straight_leg_drape(_g_by_name.get("MPFBBottom"), human)
     _post_pose_clear(
         _g_by_name.get("MPFBBottom"), human, 0.0040,
         0.050 if _close_fit else 0.035,
@@ -6226,6 +6593,9 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         )
     print(f"ANTHROPOMETRY_REPORT: {json.dumps(anthropometry_report)}", flush=True)
 
+    if detected_outfit.get("headwear_eyewear") == "sunglasses":
+        _attach_sunglasses(human, mesh_face_landmarks)
+
     skin_hex = str(colors.get("skin") or "#d4ab98")
     skin = make_material("MPFBSkin", skin_hex, 0.56, specular=0.30)
     assign_material(human, skin)
@@ -6235,6 +6605,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     hair_rgb = hex_to_rgb(hair_hex)
     brow_contrast = 0.0
     face_projection_coverage = 0.0
+    face_path = _portrait_for_projection(cfg, "enable_face_photo_projection")
     try:
         skin_meta = skin_pbr.paint_face_2k(
             human,
@@ -6242,7 +6613,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
             assets_dir=assets_dir,
             gender=gender,
             skin_rgb=skin_rgb,
-            face_path=cfg.get("face_crop_path"),
+            face_path=face_path,
             face_parse_mask_path=cfg.get("face_parse_mask_path"),
             hair_mask_path=cfg.get("face_hair_mask_path"),
             face_landmarks=cfg.get("face_landmarks"),
@@ -6264,31 +6635,14 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
             paint_face(
                 human,
                 skin,
-                cfg.get("face_crop_path"),
+                None,
                 skin_rgb,
-                face_landmarks=cfg.get("face_landmarks"),
                 skin_tex_path=skin_tex_path,
             )
         except Exception:
             traceback.print_exc(file=sys.stderr)
-    # Preserve the calibrated skin atlas when it strongly projects the portrait.
-    # If coverage is weak, add a landmark-aligned identity layer rather than
-    # silently exporting the generic template face.
-    identity_decal = False
-    _face_ref = (cfg.get("pose_quality") or {}).get("face_reference_quality") or {}
-    _face_ref_usable = bool(_face_ref.get("usable", True))
-    if face_projection_coverage < 0.42 and _face_ref_usable:
-        try:
-            identity_decal = skin_pbr.add_face_identity_decal(
-                human,
-                cfg.get("face_crop_path"),
-                cfg.get("face_landmarks"),
-                mesh_face_landmarks,
-            )
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
     print(
-        f"FACE_IDENTITY projection_coverage={face_projection_coverage:.3f} decal={str(identity_decal).lower()}",
+        f"FACE_IDENTITY projection_coverage={face_projection_coverage:.3f}",
         flush=True,
     )
     # Photo brows stay, and a soft card covers any atlas whose brow/forehead contrast is still weak.

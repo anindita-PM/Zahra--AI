@@ -973,7 +973,7 @@ def apply_relaxed_pose(
             mod.use_deform_preserve_volume = True
 
     gender_str = _normalize_gender(gender, human=human)
-    arm_drop_deg = 27.0 if gender_str == "male" else 29.0
+    arm_drop_deg = 31.0 if gender_str == "male" else 32.0
 
     try:
         _ensure_object_mode()
@@ -990,7 +990,7 @@ def apply_relaxed_pose(
             _rotate_bone_world(rig, "head", (0.0, 1.0, 0.0), 0.8)
         bpy.context.view_layer.update()
 
-        # 2. Clavicles dropped 3.5 deg downward + upper arms lowered 29 deg (F) / 27 deg (M)
+        # 2. Lower the shoulders and bring the arms closer to a resting stance.
         _rotate_bone_world(rig, "clavicle.L", (0.0, 1.0, 0.0), 3.5)
         _rotate_bone_world(rig, "clavicle.R", (0.0, 1.0, 0.0), -3.5)
         bpy.context.view_layer.update()
@@ -1018,21 +1018,27 @@ def apply_relaxed_pose(
         _rotate_bone_local(rig, "wrist.R", (1.0, 0.0, 0.0), 2.5)
         bpy.context.view_layer.update()
 
-        # 4. Progressive resting finger curl (8-14 deg) & relaxed thumb opposition
+        # 4. Relax the thumb and flex each finger toward its palm. Bone roll
+        # varies across the two hands, so derive the hinge in posed space.
         for side in ("L", "R"):
-            # Thumb (finger1): gentle inward opposition toward index pad
             _rotate_bone_local(rig, f"finger1-1.{side}", (1.0, 0.0, 0.0), 6.0)
             _rotate_bone_local(rig, f"finger1-1.{side}", (0.0, 0.0, 1.0), 7.5 if side == "L" else -7.5)
             _rotate_bone_local(rig, f"finger1-2.{side}", (1.0, 0.0, 0.0), 8.0)
             _rotate_bone_local(rig, f"finger1-3.{side}", (1.0, 0.0, 0.0), 6.0)
-            for fi, base_deg, mid_deg, tip_deg in (
-                (2, 8.0, 10.0, 8.0),
-                (3, 10.0, 12.0, 10.0),
-                (4, 12.0, 14.0, 12.0),
-                (5, 13.5, 15.5, 13.5),
-            ):
-                for seg, deg in ((1, base_deg), (2, mid_deg), (3, tip_deg)):
-                    _rotate_bone_local(rig, f"finger{fi}-{seg}.{side}", (1.0, 0.0, 0.0), deg)
+            wrist = rig.pose.bones.get(f"wrist.{side}")
+            if wrist is None:
+                continue
+            inward = Vector((-math.copysign(1.0, wrist.head.x), 0.0, 0.0))
+            for segment, bend in enumerate((7.0, 10.0, 6.0), 1):
+                bpy.context.view_layer.update()
+                for finger in range(2, 6):
+                    name = f"finger{finger}-{segment}.{side}"
+                    bone = rig.pose.bones.get(name)
+                    if bone is None:
+                        continue
+                    axis = (bone.tail - bone.head).cross(inward)
+                    if axis.length > 1e-5:
+                        _rotate_bone_world(rig, name, tuple(axis.normalized()), bend + (finger - 2) * 1.5)
 
         # 5. Narrow natural leg stance: inward 2.5 deg at hip, clean knee alignment, 5 deg external foot turnout
         _rotate_bone_world(rig, "upperleg01.L", (0.0, 1.0, 0.0), 2.5)

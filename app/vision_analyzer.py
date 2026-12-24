@@ -182,7 +182,10 @@ def _decode(data: Optional[bytes]) -> Optional[np.ndarray]:
     arr = np.frombuffer(data, dtype=np.uint8)
     if arr.size < 16:
         return None
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    try:
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
     if img is None or img.size == 0 or img.ndim != 3:
         return None
     return img
@@ -2717,6 +2720,33 @@ def _face_crop_landmarks(
     return out
 
 
+def _face_reference_quality(landmarks, head_pose, *, has_crop, occluded):
+    points = (landmarks or {}).get("pts") or {}
+    count = len(points)
+    reason = "missing_face_landmarks"
+    if has_crop and count >= 12:
+        reason = "occluded_face" if occluded else "unsuitable_face_pose"
+        left = landmarks["left_eye"]
+        right = landmarks["right_eye"]
+        chin = landmarks["chin"]
+        eye_span = abs(left[0] - right[0])
+        eye_x = (left[0] + right[0]) * 0.5
+        eye_y = (left[1] + right[1]) * 0.5
+        has_good_alignment = (
+            all(math.isfinite(v) and 0.02 < v < 0.98 for point in (left, right, chin) for v in point)
+            and eye_span >= 0.12
+            and abs(left[1] - right[1]) <= 0.32 * eye_span
+            and eye_y - chin[1] >= 0.15
+            and abs(chin[0] - eye_x) <= 0.45 * eye_span
+            and all(abs(float((head_pose or {}).get(key) or 0.0)) <= 22.0
+                    for key in ("yaw_deg", "pitch_deg", "roll_deg"))
+        )
+        if has_good_alignment and not occluded:
+            reason = "ok"
+    usable = reason == "ok"
+    return {"score": 0.80 if usable else 0.0, "landmark_count": count, "usable": usable, "reason": reason}
+
+
 def _hex_to_bgr(hex_color: str) -> tuple[int, int, int]:
     text = str(hex_color or "").strip().lstrip("#")
     if len(text) != 6:
@@ -2919,6 +2949,50 @@ def _garment_crop_png(
     if not ok:
         return None
     return buf.tobytes()
+
+
+def extract_flat_lay_outfit(garment_bytes: bytes) -> Optional[dict]:
+    """Extract a top and pants from a single unworn product photo."""
+    img = _decode(garment_bytes)
+    if not _usable(img):
+        return None
+    small, _ = _downscale(img)
+    seg = _segformer_masks(small)
+    if seg is None:
+        return None
+    top_mask, pants_mask = seg["upper_clothes"], seg["pants"]
+    top_area, pants_area = np.count_nonzero(top_mask), np.count_nonzero(pants_mask)
+    min_area = max(500, top_mask.size // 25)
+    if min(top_area, pants_area) < min_area:
+        return None
+    if any(np.count_nonzero(seg[part]) > min_area * 0.04 for part in ("face", "hair", "arms", "legs", "shoes")):
+        return None
+    top_rows, top_cols = np.nonzero(top_mask)
+    pants_rows = np.nonzero(pants_mask)[0]
+    if np.median(top_rows) >= np.percentile(pants_rows, 15):
+        return None
+
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+    top_hex = _mask_hex(lab, top_mask, _DEFAULT_COLORS["top"])
+    bottom_hex = _mask_hex(lab, pants_mask, _DEFAULT_COLORS["bottom"])
+    top_png = _garment_crop_png(img, top_mask, top_hex)
+    bottom_png = _garment_crop_png(img, pants_mask, bottom_hex, is_pants=True)
+    if top_png is None or bottom_png is None:
+        return None
+
+    left, right = np.percentile(top_cols, (2, 98))
+    side_width = (right - left) * 0.18
+    near_hem = np.percentile(top_rows, 85)
+    long_sleeves = all(
+        np.count_nonzero(side & (top_rows >= near_hem)) > top_area * 0.015
+        for side in (top_cols <= left + side_width, top_cols >= right - side_width)
+    )
+    return {
+        "top_png": top_png, "bottom_png": bottom_png,
+        "top_hex": top_hex, "bottom_hex": bottom_hex,
+        "top_archetype": "sweater_knit" if long_sleeves else "tshirt_crew",
+        "sleeve_length": "long" if long_sleeves else "short",
+    }
 
 
 def extract_garment_photo_png(garment_bytes: bytes) -> tuple[Optional[bytes], Optional[str]]:
@@ -4052,23 +4126,16 @@ def _analyze_decoded(
     face_asymmetry = _face_asymmetry_metrics(raw_pts, head_pose=tddfa_info)
     face_profile["asymmetry"] = face_asymmetry
     face_landmarks = _face_crop_landmarks(original.shape, box, scale, named, raw_pts=raw_pts)
-    rich_landmarks = (face_landmarks or {}).get("pts") if isinstance(face_landmarks, dict) else None
-    landmark_count = len(rich_landmarks) if isinstance(rich_landmarks, dict) else 0
     parsing = parsed_meta if isinstance(parsed_meta, dict) else {}
-    face_score = 0.0
-    if face_crop_png and face_landmarks:
-        face_score = 0.45 + min(0.35, landmark_count / 140.0)
-        face_score -= min(0.22, float(parsing.get("hair_occlusion_frac") or 0.0) * 0.8)
-        if parsing.get("is_sunglasses"):
-            face_score -= 0.18
-        if parsing.get("brows_occluded"):
-            face_score -= 0.08
-    pose_quality["face_reference_quality"] = {
-        "score": round(float(_clamp(face_score, 0.0, 1.0)), 3),
-        "landmark_count": landmark_count,
-        "usable": bool(face_score >= 0.42),
-        "reason": "ok" if face_score >= 0.42 else "missing_or_occluded_face_reference",
-    }
+    glasses = masks.get("sunglasses")
+    pose_quality["face_reference_quality"] = _face_reference_quality(
+        face_landmarks, tddfa_info, has_crop=bool(face_crop_png),
+        occluded=bool(
+            parsing.get("is_sunglasses") or parsing.get("has_glasses")
+            or float(parsing.get("hair_occlusion_frac") or 0.0) > 0.18
+            or (glasses is not None and np.count_nonzero(glasses) >= 16)
+        ),
+    )
     return {
         "body_morphs": _body_morphs(fused, gender, widths, depth, coupled=coupled),
         "face_morphs": _face_morphs(named, raw_pts=raw_pts, head_pose=tddfa_info, parsed_meta=parsed_meta),
@@ -4262,13 +4329,31 @@ def analyze_user_photo(
                     "facial_hair",
                 )
 
-                if portrait_result.get("face_crop_png"):
+                portrait_quality = (portrait_result.get("pose_quality") or {}).get("face_reference_quality") or {}
+                portrait_assets = portrait_result.get("selected_assets") or {}
+                body_assets = result.get("selected_assets") or {}
+                portrait_has_sunglasses = (
+                    (portrait_result.get("detected_outfit") or {}).get("headwear_eyewear") == "sunglasses"
+                    or (
+                        portrait_quality.get("reason") == "occluded_face"
+                        and (result.get("detected_outfit") or {}).get("headwear_eyewear") == "sunglasses"
+                    )
+                )
+                # Sunglasses conceal landmarks around the eyes but leave the hair visible.
+                if (
+                    gender_key == "male"
+                    and portrait_quality.get("landmark_count", 0) >= 12
+                    and (portrait_quality.get("usable") or portrait_has_sunglasses)
+                    and portrait_assets.get("hair_id") in ("short_curly_3b", "long_curly")
+                    and body_assets.get("hair_id") in (
+                        "short_crop", "textured_fringe_1a", "short_fade_wavy_2b",
+                    )
+                ):
+                    body_assets["hair_id"] = "short_curly_3b"
+                if portrait_quality.get("usable"):
 
                     for key in face_keys:
-                        value = portrait_result.get(key)
-
-                        if value is not None:
-                            result[key] = value
+                        result[key] = portrait_result.get(key)
 
                     # Use portrait colors for face-specific appearance.
                     portrait_colors = portrait_result.get("colors") or {}
@@ -4290,12 +4375,13 @@ def analyze_user_photo(
                     result["pose_quality"]["face_reference"] = (
                         "dedicated_portrait"
                     )
+                    result["pose_quality"]["face_reference_quality"] = portrait_quality
 
                 else:
                     result.setdefault("pose_quality", {})
 
                     result["pose_quality"]["face_reference"] = (
-                        "portrait_face_not_detected"
+                        "portrait_unsuitable"
                     )
 
             except Exception:
@@ -4315,7 +4401,7 @@ def analyze_user_photo(
             result.setdefault("pose_quality", {})
 
             result["pose_quality"]["face_reference"] = (
-                "not_provided"
+                "portrait_unsuitable" if face_photo_bytes else "not_provided"
             )
 
         # -----------------------------------------------------

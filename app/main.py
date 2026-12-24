@@ -1,6 +1,7 @@
 import asyncio
 import gc
 import json
+import math
 import shutil
 import tempfile
 import time
@@ -27,6 +28,7 @@ from app.vision_analyzer import (
     _default_detected_outfit,
     analyze_user_photo,
     estimate_measurements_from_scan,
+    extract_flat_lay_outfit,
     extract_garment_photo_png,
 )
 
@@ -82,25 +84,11 @@ _PLACEHOLDER_VALUES = {"", "string", "none", "null", "undefined"}
 
 
 def _realistic_base_model(gender: str) -> Path:
-
     suffix = "male" if str(gender).lower() == "male" else "female"
-
-    base_dir = _ASSETS_DIR / "human_bases"
-
-    highpoly = base_dir / f"{suffix}_highpoly_rigged.glb"
-
-    neutral = base_dir / f"{suffix}_neutral.glb"
-
-    if highpoly.is_file():
-        return highpoly
-
-    if settings.use_realistic_base_mode:
-        raise FileNotFoundError(f"Realistic base model missing: {highpoly}")
-
-    if neutral.is_file():
-        return neutral
-
-    raise FileNotFoundError(f"No human base model found for {suffix}")
+    base = _ASSETS_DIR / "human_bases" / f"{suffix}_highpoly_rigged.glb"
+    if not base.is_file():
+        raise FileNotFoundError(f"Realistic base model missing: {base}")
+    return base
 
 
 def _canonical_cut(cut: str) -> str:
@@ -236,8 +224,8 @@ def _face_morphs_from(raw) -> dict:
     if isinstance(raw, dict):
         for key in morphs:
             number = _as_float(raw.get(key))
-            if number is not None:
-                morphs[key] = number
+            if number is not None and math.isfinite(number):
+                morphs[key] = max(-0.25, min(0.25, number))
     return morphs
 
 
@@ -712,21 +700,56 @@ async def generate_avatar(
             colors["skin"] = skin_tone_hex
 
         garment_from_upload = False
+        catalog_outfit = None
         if garment_photo_bytes:
-            g_png, g_hex = extract_garment_photo_png(garment_photo_bytes)
-            if isinstance(g_png, (bytes, bytearray)) and g_png:
-                bottom_png = g_png
+            if effective_clothing_mode == "tryon_catalog":
+                catalog_outfit = extract_flat_lay_outfit(garment_photo_bytes)
+            if catalog_outfit:
+                top_png = catalog_outfit["top_png"]
+                bottom_png = catalog_outfit["bottom_png"]
+                colors["top"] = catalog_outfit["top_hex"]
+                colors["bottom"] = catalog_outfit["bottom_hex"]
+                outfit_colors = dict(detected_outfit.get("colors") or {})
+                outfit_colors.update(top_hex=colors["top"], bottom_hex=colors["bottom"])
+                patterns = dict(detected_outfit.get("patterns") or {})
+                patterns.update(top="solid", bottom="denim_twill")
+                detected_outfit.update(
+                    top_archetype=catalog_outfit["top_archetype"],
+                    outerwear_archetype="none",
+                    fullbody_archetype="none",
+                    bottom_archetype=f"jeans_{_canonical_cut(cut)}",
+                    sleeve_length=catalog_outfit["sleeve_length"],
+                    neckline_type="crew",
+                    has_zipper=False,
+                    has_placket=False,
+                    colors=outfit_colors,
+                    patterns=patterns,
+                )
+                side_top_png = back_top_png = None
                 garment_from_upload = True
-                if g_hex:
-                    colors["bottom"] = g_hex
+            else:
+                g_png, g_hex = extract_garment_photo_png(garment_photo_bytes)
+                if g_png:
+                    bottom_png = g_png
+                    garment_from_upload = True
+                    if g_hex:
+                        colors["bottom"] = g_hex
+            if garment_from_upload:
+                side_bottom_png = back_bottom_png = None
         if _is_hex_color(product_color) and not garment_from_upload:
             colors["bottom"] = product_color
 
-        face_crop_path = None
-        if isinstance(face_png, (bytes, bytearray)) and face_png:
-            face_file = work_dir / "face_crop.png"
-            face_file.write_bytes(face_png)
-            face_crop_path = str(face_file)
+        face_quality = pose_quality.get("face_reference_quality") or {}
+        if not face_quality.get("usable"):
+            face_morphs = _zero_face_morphs()
+            face_asymmetry = face_profile = brow_metrics = facial_hair = None
+            face_landmarks = None
+
+        allow_face_texture = bool(
+            face_quality.get("usable") and face_parse_mask_png and (
+                settings.enable_face_photo_projection or settings.enable_highpoly_face_decal
+            )
+        )
 
         def _write_tex(name: str, data: Optional[bytes]) -> Optional[str]:
             if isinstance(data, (bytes, bytearray)) and data:
@@ -741,8 +764,9 @@ async def generate_avatar(
         side_bottom_tex_path = _write_tex("side_bottom_crop.png", side_bottom_png)
         back_top_tex_path = _write_tex("back_top_crop.png", back_top_png)
         back_bottom_tex_path = _write_tex("back_bottom_crop.png", back_bottom_png)
-        face_parse_mask_path = _write_tex("face_parse_mask.png", face_parse_mask_png)
-        face_hair_mask_path = _write_tex("face_hair_mask.png", face_hair_mask_png)
+        face_crop_path = _write_tex("face_crop.png", face_png) if allow_face_texture else None
+        face_parse_mask_path = _write_tex("face_parse_mask.png", face_parse_mask_png) if allow_face_texture else None
+        face_hair_mask_path = _write_tex("face_hair_mask.png", face_hair_mask_png) if allow_face_texture else None
         if garment_from_upload:
             garment_source = "garment_photo"
         elif top_tex_path or bottom_tex_path:
@@ -819,6 +843,7 @@ async def generate_avatar(
             },
             "product_fit": product_fit,
             "face_crop_path": face_crop_path,
+            "enable_face_photo_projection": settings.enable_face_photo_projection,
             "face_parse_mask_path": face_parse_mask_path,
             "face_hair_mask_path": face_hair_mask_path,
             "face_landmarks": face_landmarks,
@@ -834,17 +859,22 @@ async def generate_avatar(
             "side_top_tex_path": back_top_tex_path or side_top_tex_path,
             "side_bottom_tex_path": back_bottom_tex_path or side_bottom_tex_path,
             "garment_source": garment_source,
+            "catalog_top_uploaded": bool(catalog_outfit),
         }
 
         gc.collect()
         gc.collect()
         t0 = time.perf_counter()
-        realistic_base = _realistic_base_model(gender_key)
-        if settings.use_realistic_base_mode and realistic_base.is_file():
-            # Do not return a static catalogue GLB here. The high-poly worker
-            # receives the same analysis payload as MPFB so it can fit the body,
-            # apply portrait detail and construct the requested outfit.
-            payload["realistic_base_path"] = str(realistic_base)
+        # The dressed male GLB supports height and inseam adjustments. Use a
+        # complete body when the job needs changes to its shape or outfit.
+        needs_mpfb_body = gender_key == "male" and bool(
+            effective_clothing_mode == "tryon_catalog"
+            or photo_bytes or side_photo_bytes or back_photo_bytes
+            or _clean_optional_text(body_shape)
+            or any(value is not None for value in (waist_cm, hip_cm, chest_cm, thigh_cm, weight_kg))
+        )
+        if settings.use_realistic_base_mode and not needs_mpfb_body:
+            payload["realistic_base_path"] = str(_realistic_base_model(gender_key))
             payload["enable_highpoly_face_decal"] = settings.enable_highpoly_face_decal
             generation_mode = "realistic_360"
         code, stdout, stderr = await run_blender_job(payload)

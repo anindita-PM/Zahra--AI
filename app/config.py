@@ -15,10 +15,9 @@ class Settings(BaseSettings):
     blender_timeout_sec: int = 90
     enable_face_parsing: bool = False
     enable_3ddfa: bool = False
-    # The high-detail base currently lacks a validated portrait-projection
-    # pipeline. Keep the complete, stable MPFB pipeline as the default until a
-    # photoreal base and face-fitting pass are validated end-to-end.
+    # Enable explicitly where the replacement GLBs are installed.
     use_realistic_base_mode: bool = False
+    enable_face_photo_projection: bool = False
     enable_highpoly_face_decal: bool = False
 
     templates_dir: Path = Path(
