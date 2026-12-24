@@ -305,6 +305,15 @@ Unauthenticated health check returning Blender availability and worker capacity:
   - **Product / Catalog Garment:** `product_color`, `wash_type`, `product_waist_cm`, `product_hip_cm`, `product_inseam_cm`, `product_length_cm`, `fabric_stretch_percentage`, `size_label`, `category`, `garment_category`, `category_id`, `category_name`
   - **Uploads:** `photo`, `side_photo`, `back_photo`, `garment_photo`. Use front + side for the GLB's body-depth fitting; provide the back photo as an additional reference for the optional showcase image.
   - **Presentation:** `showcase_mode` (`"none"` by default, or `"openai"`). OpenAI is called only when this is explicitly set and `OPENAI_API_KEY` is configured. The returned image is a labelled generative studio preview, never a measurement-grade scan.
+
+  The worker also accepts the native flattened FitProfile names: `height` +
+  `height_unit`, `weight` + `weight_unit`, `waist_inches`, `hip_inches`, `thigh_inches`, and
+  `inseam_inches`. It converts inch values to centimetres internally. When
+  both forms are sent, the explicit `*_cm` values take precedence. The nested
+  Laravel `fit_profile` response must be flattened before it is sent as
+  `multipart/form-data`; use `Python3dWorkerClient::avatarParamsFromFitProfile()`
+  in the included bridge example. Send `front_view_image` as `photo` and
+  `side_view_image` as `side_photo` as separate uploaded files, not S3 URLs.
 - **Response (`AvatarGenerateResponse`):**
   `status`, `job_id`, `gender`, `cut`, `category`, `elapsed_sec`, `glb_filename`, `glb_path`, `download_url`, `s3_url`, `size_bytes`, `mode`, `clothing_mode`, `colors_applied`, `measurements_applied`, `fit_metrics`, `detected_outfit`, `anthropometry_report`, `showcase`.
 

@@ -130,6 +130,29 @@ def _positive_optional(value: Optional[float]) -> Optional[float]:
     return value if value is not None and value > 0 else None
 
 
+def _profile_measurement_cm(value: Optional[float], unit: Optional[str] = "cm") -> Optional[float]:
+    """Normalize a positive profile measurement to centimetres.
+
+    Fit profiles are stored in either centimetres or inches, while the Blender
+    pipeline deliberately uses centimetres only.
+    """
+    number = _positive_optional(value)
+    if number is None:
+        return None
+    if str(unit or "cm").strip().lower() in {"in", "inch", "inches"}:
+        return round(number * 2.54, 2)
+    return number
+
+
+def _profile_weight_kg(value: Optional[float], unit: Optional[str] = "kg") -> Optional[float]:
+    number = _positive_optional(value)
+    if number is None:
+        return None
+    if str(unit or "kg").strip().lower() in {"lb", "lbs", "pound", "pounds"}:
+        return round(number * 0.45359237, 2)
+    return number
+
+
 def _clamp_unit(value: float) -> float:
     return max(-1.0, min(1.0, float(value)))
 
@@ -426,13 +449,23 @@ async def analyze_body_scan(
 async def generate_avatar(
     gender: str = Form("female"),
     cut: str = Form("straight"),
-    height_cm: float = Form(170.0),
+    height_cm: Optional[float] = Form(None),
+    # Native fit-profile aliases. The canonical values passed to Blender stay
+    # in centimetres; centimetre fields take precedence when both are sent.
+    height: Optional[float] = Form(None),
+    height_unit: Optional[str] = Form(None),
     waist_cm: Optional[float] = Form(None),
     hip_cm: Optional[float] = Form(None),
     chest_cm: Optional[float] = Form(None),
     thigh_cm: Optional[float] = Form(None),
     inseam_cm: Optional[float] = Form(None),
     weight_kg: Optional[float] = Form(None),
+    weight: Optional[float] = Form(None),
+    weight_unit: Optional[str] = Form(None),
+    waist_inches: Optional[float] = Form(None),
+    hip_inches: Optional[float] = Form(None),
+    thigh_inches: Optional[float] = Form(None),
+    inseam_inches: Optional[float] = Form(None),
     clothing_mode: Literal["auto", "preserve_user", "tryon_catalog"] = Form("auto"),
     skin_tone_hex: Optional[str] = Form(None),
     product_color: Optional[str] = Form(None),
@@ -465,6 +498,16 @@ async def generate_avatar(
     showcase_mode: Literal["none", "openai"] = Form("none"),
 ):
     gender_key = "male" if gender.lower() == "male" else "female"
+    # The Laravel fit-profile response uses ``height`` + ``height_unit`` and
+    # body circumferences in inches. Accept it directly, without hard-coding
+    # values for a particular user. Explicit API ``*_cm`` values win.
+    profile_height_cm = _profile_measurement_cm(height, height_unit)
+    height_cm = _positive_optional(height_cm) or profile_height_cm or 170.0
+    waist_cm = _positive_optional(waist_cm) or _profile_measurement_cm(waist_inches, "in")
+    hip_cm = _positive_optional(hip_cm) or _profile_measurement_cm(hip_inches, "in")
+    thigh_cm = _positive_optional(thigh_cm) or _profile_measurement_cm(thigh_inches, "in")
+    inseam_cm = _positive_optional(inseam_cm) or _profile_measurement_cm(inseam_inches, "in")
+    weight_kg = _positive_optional(weight_kg) or _profile_weight_kg(weight, weight_unit)
     if preferred_fit and preferred_fit.strip() and cut == "straight":
         cut = preferred_fit.strip()
     if preferred_rise and preferred_rise.strip() and rise == "mid_rise":
@@ -472,6 +515,19 @@ async def generate_avatar(
     if preferred_length and preferred_length.strip() and length == "full_length":
         length = preferred_length.strip()
     cut = _canonical_cut(cut)
+    # Accept the compact values emitted by the client as well as the internal
+    # vocabulary consumed by the Blender garment builder.
+    rise = {
+        "low": "low_rise",
+        "mid": "mid_rise",
+        "medium": "mid_rise",
+        "high": "high_rise",
+    }.get(str(rise).strip().lower(), str(rise).strip().lower())
+    length = {
+        "full": "full_length",
+        "full_length": "full_length",
+        "extra": "extra_long",
+    }.get(str(length).strip().lower(), str(length).strip().lower())
     # Strip documentation placeholders before they influence clothing mode,
     # filenames, fit descriptions, or downstream asset selection.
     size_label = _clean_optional_text(size_label) or None
@@ -787,9 +843,10 @@ async def generate_avatar(
         if settings.use_realistic_base_mode and realistic_base.is_file():
             # Do not return a static catalogue GLB here. The high-poly worker
             # receives the same analysis payload as MPFB so it can fit the body,
-            # apply portrait detail and construct the requested outfit. Keeping
-            # the public mode value stable avoids an API change for clients.
+            # apply portrait detail and construct the requested outfit.
             payload["realistic_base_path"] = str(realistic_base)
+            payload["enable_highpoly_face_decal"] = settings.enable_highpoly_face_decal
+            generation_mode = "realistic_360"
         code, stdout, stderr = await run_blender_job(payload)
         elapsed = round(time.perf_counter() - t0, 3)
     finally:

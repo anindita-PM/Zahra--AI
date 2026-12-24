@@ -5775,11 +5775,16 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
     apply_inseam(human, fnum(measurements, "inseam_cm", 0.0))
     apply_girths(human, measurements, body_morphs)
     apply_face_morphs(human, face_morphs)
-    portrait_applied = _apply_highpoly_face_decal(
-        human,
-        cfg.get("face_crop_path"),
-        cfg.get("face_parse_mask_path"),
-    )
+    # The topology-independent decal is experimental. On some high-poly base
+    # variants it creates repeated horizontal bands across the face/neck, so
+    # it remains an explicit opt-in rather than corrupting a delivered avatar.
+    portrait_applied = False
+    if bool(cfg.get("enable_highpoly_face_decal")):
+        portrait_applied = _apply_highpoly_face_decal(
+            human,
+            cfg.get("face_crop_path"),
+            cfg.get("face_parse_mask_path"),
+        )
 
     rise = str(fit.get("rise") or "mid_rise").lower()
     if rise not in ("low_rise", "mid_rise", "high_rise"):
@@ -6193,7 +6198,6 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
         cfg.get("pose_quality"),
     )
     print(f"DETECTED_OUTFIT: {json.dumps(detected_outfit)}", flush=True)
-    cfg["face_crop_path"] = None  # temporary test: no photo on face
     mesh_face_landmarks = skin_pbr.capture_mesh_face_landmarks(human)
     drop_helpers(human)
     cavity_ao = skin_pbr.bake_cpu_cavity_ao(human, uv_size=1024)
@@ -6273,7 +6277,7 @@ def build_mpfb2_avatar_360(cfg: dict) -> None:
     identity_decal = False
     _face_ref = (cfg.get("pose_quality") or {}).get("face_reference_quality") or {}
     _face_ref_usable = bool(_face_ref.get("usable", True))
-    if False and face_projection_coverage < 0.42 and _face_ref_usable:
+    if face_projection_coverage < 0.42 and _face_ref_usable:
         try:
             identity_decal = skin_pbr.add_face_identity_decal(
                 human,

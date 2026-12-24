@@ -2491,13 +2491,12 @@ def build_archetype_pbr_material(
                 row_fill = np.median(front_rgb[:, int(w_f * 0.22) : int(w_f * 0.78), :], axis=1, keepdims=True)
                 front_rgb[:, sl, :][bad] = np.broadcast_to(row_fill, (h_f, edge_w, 3))[bad]
 
-    # For bottoms, only project raw photo panels for explicit garment_photo uploads or bold non-denim patterns
-    use_photo_panels = False
-    if front_rgb is not None:
-        if source_key == "garment_photo" or not is_pants_like:
-            use_photo_panels = True
-        elif pat_key not in ("solid", "denim_twill"):
-            use_photo_panels = True
+    # A crop taken from a person photo is useful for sampling colour, but it
+    # is not a flat garment texture: it contains lighting gradients, body
+    # gaps, skin and background pixels.  Projecting it onto a UV shell causes
+    # the cloudy/marbled result seen on trousers and shirts.  Only an explicit
+    # isolated product/garment upload is safe to project as a texture.
+    use_photo_panels = bool(front_rgb is not None and source_key == "garment_photo")
 
     if use_photo_panels and front_rgb is not None:
         delit_front = _delight_fabric_crop(front_rgb, strength=0.45 if is_pants_like else 0.42)
@@ -2983,6 +2982,12 @@ def assemble_outfit(
             rise_z=rz,
             thickness_mm=2.2 if slot_name == "outerwear" else 2.0,
         )
+        # A pattern inferred from a worn-person photo cannot be faithfully
+        # reconstructed after we intentionally stop projecting that photo onto
+        # the garment UVs.  Rendering it procedurally produced false zebra
+        # stripes on otherwise solid shirts.  Keep the sampled colour and PBR
+        # fabric; use a pattern only for an isolated product-garment upload.
+        material_pattern = pat if garment_source == "garment_photo" else "solid"
         mat = build_archetype_pbr_material(
             obj_name,
             archetype=entry["archetype"],
@@ -2993,7 +2998,7 @@ def assemble_outfit(
             tex_path=tex_p,
             side_tex_path=side_tex_p,
             garment_source=garment_source,
-            pattern=pat,
+            pattern=material_pattern,
             preferred_look=preferred_look,
             wear_style=wear_style,
             wash_type=wash_type,

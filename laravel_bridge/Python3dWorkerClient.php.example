@@ -49,13 +49,65 @@ class Python3dWorkerClient
         return $response->json();
     }
 
-    public function generateAvatarGlb(array $params, ?string $photoPath = null): array
+    /**
+     * Flattens the dynamic FitProfile API response into avatar form fields.
+     * Circumferences remain in inches here; the Python worker converts them to
+     * centimetres before calculating body morphs and garment fit.
+     */
+    public static function avatarParamsFromFitProfile(array $profile): array
+    {
+        $metadata = is_array($profile['ai_analysis_metadata'] ?? null)
+            ? $profile['ai_analysis_metadata']
+            : [];
+        $colors = is_array($metadata['extracted_colors'] ?? null)
+            ? $metadata['extracted_colors']
+            : [];
+
+        return array_filter([
+            'gender' => $profile['gender'] ?? null,
+            'height' => $profile['height'] ?? null,
+            'height_unit' => $profile['height_unit'] ?? 'cm',
+            'weight' => $profile['weight'] ?? null,
+            'weight_unit' => $profile['weight_unit'] ?? 'kg',
+            'waist_inches' => $profile['waist_inches'] ?? null,
+            'hip_inches' => $profile['hip_inches'] ?? null,
+            'thigh_inches' => $profile['thigh_inches'] ?? null,
+            'inseam_inches' => $profile['inseam_inches'] ?? null,
+            'age' => $profile['age'] ?? null,
+            'body_shape' => $profile['body_shape'] ?? null,
+            'cut' => $profile['preferred_fit'] ?? 'straight',
+            'preferred_fit' => $profile['preferred_fit'] ?? null,
+            'rise' => $profile['preferred_rise'] ?? 'mid_rise',
+            'preferred_rise' => $profile['preferred_rise'] ?? null,
+            'length' => $profile['preferred_length'] ?? 'full_length',
+            'preferred_length' => $profile['preferred_length'] ?? null,
+            'stretch_preference' => $profile['stretch_preference'] ?? null,
+            'preferred_look' => $profile['preferred_look'] ?? 'perfect_fit',
+            'wash_type' => $profile['wash_type'] ?? null,
+            'wear_style' => $profile['wear_style'] ?? 'casual',
+            'size_label' => $profile['recommended_size'] ?? null,
+            'skin_tone_hex' => $colors['skin'] ?? null,
+        ], static fn ($value) => $value !== null && $value !== '');
+    }
+
+    public function generateAvatarGlb(
+        array $params,
+        ?string $photoPath = null,
+        ?string $sidePhotoPath = null,
+        ?string $backPhotoPath = null,
+    ): array
     {
         $request = Http::timeout($this->timeoutSec)
             ->withHeaders(['X-Internal-Token' => $this->internalToken]);
 
         if ($photoPath && is_file($photoPath)) {
             $request = $request->attach('photo', fopen($photoPath, 'r'), basename($photoPath));
+        }
+        if ($sidePhotoPath && is_file($sidePhotoPath)) {
+            $request = $request->attach('side_photo', fopen($sidePhotoPath, 'r'), basename($sidePhotoPath));
+        }
+        if ($backPhotoPath && is_file($backPhotoPath)) {
+            $request = $request->attach('back_photo', fopen($backPhotoPath, 'r'), basename($backPhotoPath));
         }
 
         $response = $request->post("{$this->baseUrl}/v1/avatar/generate", $params);

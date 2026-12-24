@@ -15,9 +15,11 @@ class Settings(BaseSettings):
     blender_timeout_sec: int = 90
     enable_face_parsing: bool = False
     enable_3ddfa: bool = False
-    # Uses the locally supplied, high-detail GLBs as the delivered avatar. The
-    # MPFB reconstruction path remains available as a fallback when disabled.
+    # The high-detail base currently lacks a validated portrait-projection
+    # pipeline. Keep the complete, stable MPFB pipeline as the default until a
+    # photoreal base and face-fitting pass are validated end-to-end.
     use_realistic_base_mode: bool = False
+    enable_highpoly_face_decal: bool = False
 
     templates_dir: Path = Path(
         r"c:\laragon\www\MultiFitz_Zahra_backend\public\storage\avatars\3d\templates"
