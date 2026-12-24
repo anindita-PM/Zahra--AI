@@ -3836,19 +3836,22 @@ def _arm_elbow(cloud, shoulder, wrist, side):
     return (ep[1], ep[2], ep[3])
 
 
-def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs, *, fitted=False):
+def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs, *, arm_cloud=None):
     shoulder, wrist = _arm_ends(cloud, z0, height, side)
+    fitted = arm_cloud is not None
     steps = 5 if t_end < 0.5 else 8
     rings = []
     covered = []
     for step in range(steps):
         progress = step / (steps - 1)
-        t = lerp(-0.10, t_end - 0.07, progress) if fitted else t_end * progress
+        # The first sleeve ring sits beyond the shoulder. The torso's armhole
+        # supplies the shoulder cap when the two surfaces are sewn together.
+        t = lerp(0.18, t_end, progress) if fitted else t_end * progress
         origin = tuple(lerp(shoulder[i], wrist[i], t) for i in range(3))
         axis = tuple(wrist[i] - shoulder[i] for i in range(3))
         uu, vv, ww = _basis(axis)
         near = []
-        for point in cloud:
+        for point in (arm_cloud if fitted else cloud):
             if point[1] * side < 0.06:
                 continue
             if _point_axis_dist((point[1], point[2], point[3]), origin, axis) > 0.07:
@@ -3876,12 +3879,6 @@ def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs, *, fitted=False):
             if 0.05 < t < 0.82:
                 covered.extend(p[0] for p in near)
         ease = lerp(gap, gap * 0.48, progress) if fitted else gap
-        if fitted:
-            # Extend the sleeve root inside the torso shell at the shoulder.
-            # Moving it sideways preserves the slope of the shoulder contour.
-            overlap = max(0.0, 1.0 - progress / 0.32)
-            origin = (origin[0] - side * 0.018 * overlap, origin[1], origin[2])
-            ease += 0.006 * overlap
         ring = []
         for step_s in range(segs):
             ang = 2.0 * math.pi * step_s / segs
@@ -3902,13 +3899,38 @@ def _sleeve_tube(cloud, z0, height, side, gap, t_end, segs, *, fitted=False):
     return rings, covered
 
 
-def build_closed_top(cloud, top_id, *, torso_cloud=None, ease_scale=1.0):
+def _sew_sleeve(verts, faces, armhole, rings):
+    """Join the sleeve rings to the existing torso boundary vertices."""
+    count = len(armhole)
+    first_ring = rings[0]
+    # Choose the seam direction and rotation with the least twist.
+    order = min(
+        ([(shift + direction * i) % count for i in range(count)]
+         for shift in range(count) for direction in (1, -1)),
+        key=lambda indices: sum(
+            dist3(verts[torso_index][1:4], first_ring[sleeve_index][1:4]) ** 2
+            for torso_index, sleeve_index in zip(armhole, indices)
+        ),
+    )
+    start = len(verts)
+    for ring in rings:
+        verts.extend(ring[i] for i in order)
+    for i, a in enumerate(armhole):
+        j = (i + 1) % count
+        faces.append((a, armhole[j], start + j, start + i))
+    faces.extend(_tube_faces(start, len(rings), count))
+
+
+def build_closed_top(cloud, top_id, *, torso_cloud=None, arm_cloud=None, ease_scale=1.0, sleeve_length=None):
     spec = TOP_SPEC.get(top_id, TOP_SPEC["tshirt_fitted"])
     segs = 16
     z0, height = _cloud_span(cloud)
     hem = z0 + spec["hem"] * height
     collar = z0 + spec["collar"] * height
     ease = spec["ease"] * ease_scale
+    sleeve = spec["sleeve"]
+    if sleeve != "none" and sleeve_length:
+        sleeve = sleeve_length
     verts = []
     faces = []
     covered = []
@@ -3933,21 +3955,44 @@ def build_closed_top(cloud, top_id, *, torso_cloud=None, ease_scale=1.0):
         if 0.06 < t < 0.9:
             covered.extend(p[0] for p in band)
     made = len(verts) // segs
+    sewn = arm_cloud is not None and sleeve != "none" and made >= 6
+    armholes = {}
     if made >= 2:
         faces.extend(_tube_faces(start, made, segs))
-    sleeve = spec["sleeve"]
+    if sewn:
+        lower, upper = made - 5, made - 2
+        omitted_faces = set()
+        for side, center in ((1, 0), (-1, segs // 2)):
+            columns = [(center + offset) % segs for offset in range(-2, 3)]
+            omitted_faces.update(row * segs + col for row in range(lower, upper) for col in columns[:-1])
+            armholes[side] = (
+                [lower * segs + col for col in columns]
+                + [row * segs + columns[-1] for row in range(lower + 1, upper)]
+                + [upper * segs + col for col in reversed(columns)]
+                + [row * segs + columns[0] for row in range(upper - 1, lower, -1)]
+            )
+        faces = [face for i, face in enumerate(faces) if i not in omitted_faces]
     if sleeve != "none":
-        t_end = 0.42 if sleeve == "short" else 0.9
+        if sewn:
+            t_end = {"short": 0.36, "three_quarter": 0.68}.get(sleeve, 0.87)
+        else:
+            t_end = 0.42 if sleeve == "short" else 0.9
         for side in (-1, 1):
+            armhole = armholes.get(side)
+            sleeve_segs = len(armhole) if armhole else 10
             rings, arm_ids = _sleeve_tube(
-                cloud, z0, height, side, ease + 0.006, t_end, 10, fitted=torso_cloud is not None,
+                cloud, z0, height, side, ease + 0.006, t_end, sleeve_segs,
+                arm_cloud=arm_cloud if sewn else None,
             )
             if len(rings) < 2:
                 continue
-            s0 = len(verts)
-            for ring in rings:
-                verts.extend(ring)
-            faces.extend(_tube_faces(s0, len(rings), 10))
+            if armhole:
+                _sew_sleeve(verts, faces, armhole, rings)
+            else:
+                s0 = len(verts)
+                for ring in rings:
+                    verts.extend(ring)
+                faces.extend(_tube_faces(s0, len(rings), sleeve_segs))
             covered.extend(arm_ids)
     if spec.get("hood"):
         head = [p for p in cloud if p[3] > z0 + 0.84 * height]
@@ -3971,6 +4016,12 @@ def build_closed_top(cloud, top_id, *, torso_cloud=None, ease_scale=1.0):
                         verts.extend(ring)
                 if (len(verts) - s0) // 12 >= 2:
                     faces.extend(_tube_faces(s0, (len(verts) - s0) // 12, 12))
+    if sewn:
+        # Removing the torso panels leaves unused vertices inside the armholes.
+        used = sorted({index for face in faces for index in face})
+        remap = {old: new for new, old in enumerate(used)}
+        verts = [verts[index] for index in used]
+        faces = [tuple(remap[index] for index in face) for face in faces]
     return verts, faces, sorted(set(i for i in covered if isinstance(i, int)))
 
 
@@ -6033,7 +6084,35 @@ def _export_highpoly_avatar(output_path: str) -> None:
     _strip_optional_extensions_required(output_path)
 
 
-def _closed_shell_object(name: str, bound_verts, faces, *, is_pants: bool, crotch_z=None):
+def _clear_fitted_sleeves(shirt, body, arm_ids):
+    from mathutils.bvhtree import BVHTree
+
+    # High-poly garments and their body share the same baked coordinates.
+    zs = [v.co.z for v in body.data.vertices]
+    ground = min(zs)
+    height = max(zs) - ground
+    scale = height / 1.70
+    surface = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    for vert in shirt.data.vertices:
+        x, _, z = vert.co
+        level = (z - ground) / height
+        shoulder = 0.08 * scale < abs(x) < 0.31 * scale and 0.72 < level < 0.86
+        sleeve = 0.12 * scale < abs(x) < 0.49 * scale and 0.48 < level < 0.83
+        if not (shoulder or sleeve):
+            continue
+        hit, normal, face_index, _ = surface.find_nearest(vert.co, 0.055 * scale)
+        if hit is None:
+            continue
+        if not shoulder and not all(index in arm_ids for index in body.data.polygons[face_index].vertices):
+            continue
+        separation = (vert.co - hit).dot(normal)
+        clearance = 0.007 * scale
+        if separation < clearance:
+            vert.co += normal * min(clearance - separation, 0.042 * scale)
+    shirt.data.update()
+
+
+def _closed_shell_object(name: str, bound_verts, faces, *, is_pants: bool, crotch_z=None, arm_fit=None):
     """Create a clean, independent garment shell from body contour rings.
 
     High-detail scan bases may include baked underwear geometry and do not share
@@ -6053,21 +6132,23 @@ def _closed_shell_object(name: str, bound_verts, faces, *, is_pants: bool, crotc
 
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
-    solidify = obj.modifiers.new(name="Fabric thickness", type="SOLIDIFY")
-    solidify.thickness = 0.0025
-    solidify.offset = 0.0
-    solidify.use_rim = True
-    try:
-        bpy.ops.object.modifier_apply(modifier=solidify.name)
-    except Exception:
-        pass
-    smooth = obj.modifiers.new(name="Fabric smoothing", type="SUBSURF")
-    smooth.levels = 2
-    smooth.render_levels = 2
-    try:
-        bpy.ops.object.modifier_apply(modifier=smooth.name)
-    except Exception:
-        pass
+    stages = ("SUBSURF", "SOLIDIFY") if arm_fit else ("SOLIDIFY", "SUBSURF")
+    for stage in stages:
+        if stage == "SUBSURF":
+            modifier = obj.modifiers.new(name="Fabric smoothing", type=stage)
+            modifier.levels = 2
+            modifier.render_levels = 2
+        else:
+            modifier = obj.modifiers.new(name="Fabric thickness", type=stage)
+            modifier.thickness = 0.0025
+            modifier.offset = 0.0
+            modifier.use_rim = True
+        try:
+            bpy.ops.object.modifier_apply(modifier=modifier.name)
+        except Exception:
+            pass
+        if stage == "SUBSURF" and arm_fit:
+            _clear_fitted_sleeves(obj, *arm_fit)
     obj.select_set(False)
     return obj
 
@@ -6139,10 +6220,15 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
 
     cloud = _body_cloud(human)
     torso_cloud = [point for point in cloud if point[0] not in arm_ids] if arm_ids else cloud
+    arm_cloud = [point for point in cloud if point[0] in arm_ids] if arm_ids else None
     look = str(fit.get("preferred_look") or "").lower()
     ease_scale = {"tight": 0.80, "relaxed": 1.30, "loose": 1.30}.get(look, 1.0)
+    sleeve_length = str(outfit.get("sleeve_length") or "").lower()
+    if sleeve_length not in ("short", "three_quarter", "long"):
+        sleeve_length = None
     top_verts, top_faces, _top_covered = build_closed_top(
-        cloud, top_id, torso_cloud=torso_cloud if arm_ids else None, ease_scale=ease_scale,
+        cloud, top_id, torso_cloud=torso_cloud if arm_ids else None,
+        arm_cloud=arm_cloud or None, ease_scale=ease_scale, sleeve_length=sleeve_length,
     )
     bottom_verts, bottom_faces, _bottom_covered, _bottom_hem, _bottom_rise = build_closed_pants(
         torso_cloud, cut, rise, length, join_legs=True, product_fit=product_fit, measurements=measurements,
@@ -6153,7 +6239,10 @@ def build_highpoly_avatar_360(cfg: dict) -> None:
         "RealisticBottom", bottom_verts, bottom_faces, is_pants=True,
         crotch_z=crotch_z,
     )
-    top = _closed_shell_object("RealisticTop", top_verts, top_faces, is_pants=False)
+    top = _closed_shell_object(
+        "RealisticTop", top_verts, top_faces, is_pants=False,
+        arm_fit=(human, arm_ids) if arm_cloud and top_id != "tank_top" else None,
+    )
     # Finger flex starts past the palm. It must not influence the direction
     # and length of a sleeve, which ends near the wrist.
     crown = _z0 + _height
